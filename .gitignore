@@ -17,3 +17,4 @@ tests/last-run.txt
 PUBLISHING.md
 # local winget manifest drafts (tools\winget-manifest.ps1)
 /winget/
+AGENTS.md
