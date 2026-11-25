@@ -1307,10 +1307,21 @@ IsExcludedFromPinning(hwnd) {
         if Rules.pinningIgnoreProcesses.Has(procName)
             return true
 
-        winClass := StrLower(WinGetClass("ahk_id " hwnd))
-        return (winClass = "taskmanagerwindow" || winClass = "cascadia_hosting_window_class" || winClass = "screenclippinghost")
+        return IsPinningExcludedClass(StrLower(WinGetClass("ahk_id " hwnd)))
     }
     return false
+}
+
+/**
+ * Classes that must never be pinned, regardless of the desktop pin state.
+ *
+ * Terminal hosts (CASCADIA_HOSTING_WINDOW_CLASS, console hosts) are deliberately
+ * absent: LayerPeeker already treats them as ordinary floating windows, so the
+ * pin hotkey has to reach them too. Only windows that cannot stay topmost are
+ * excluded here.
+ */
+IsPinningExcludedClass(winClass) {
+    return (winClass = "taskmanagerwindow" || winClass = "screenclippinghost")
 }
 
 IsSnappedOrMaximized(hwnd) {

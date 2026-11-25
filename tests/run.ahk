@@ -17,6 +17,7 @@
 #Include ..\core\Theme.ahk
 #Include ..\core\ConfigManager.ahk
 #Include ..\modules\Workspaces\WindowMover.ahk
+#Include ..\modules\Workspaces\WorkspaceManager.ahk
 
 global gRun := 0
 global gFail := 0
@@ -303,6 +304,16 @@ AssertEq("send sequence wraps Win around corner arrows",
     BuildSnapSendSequence(["Right", "Down"]),
     "{LCtrl up}{RCtrl up}{LAlt up}{RAlt up}{LShift up}{RShift up}{LWin down}{Right}{Down}{LWin up}")
 AssertEq("empty send sequence for empty keys", BuildSnapSendSequence([]), "")
+
+; -------------------------------------------------------- Pinning exclusions
+
+; Terminal hosts pin like any other floating window: LayerPeeker already treats
+; them as floating, so the pin hotkey must reach them as well.
+AssertTrue("Windows Terminal stays pinnable", !IsPinningExcludedClass("cascadia_hosting_window_class"))
+AssertTrue("console hosts stay pinnable", !IsPinningExcludedClass("consolewindowclass"))
+AssertTrue("third-party terminals stay pinnable", !IsPinningExcludedClass("org.wezfurlong.wezterm"))
+AssertTrue("task manager is never pinned", IsPinningExcludedClass("taskmanagerwindow"))
+AssertTrue("screen clipping overlay is never pinned", IsPinningExcludedClass("screenclippinghost"))
 
 defaults := ConfigManager.GetDefaultConfig()
 AssertTrue("defaults carry configVersion", defaults.Has("configVersion"))
