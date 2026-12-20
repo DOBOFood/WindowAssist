@@ -290,7 +290,7 @@ class CrossWorkspaceAltTab {
             xPos := gap + (idx - 1) * (itemW + gap)
             
             bgBox := this.guiObj.Add("Text", "x" xPos " y" gap " w" itemW " h" itemH " Background252525")
-            wsBadge := this.guiObj.Add("Text", "x" (xPos + 6) " y" (gap + 6) " w46 h20 Center Background3A3A3A cWhite", "WS " item.ws)
+            wsBadge := this.guiObj.Add("Text", "x" (xPos + 6) " y" (gap + 6) " w22 h20 Center Background3A3A3A cWhite", String(item.ws))
             
             iconCtrl := 0
             if (item.hIcon) {
