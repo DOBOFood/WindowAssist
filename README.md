@@ -1,7 +1,8 @@
 <div align="center">
   <img src="assets/icon.svg" alt="WindowAssist" width="88" height="88" />
   <h1>WindowAssist</h1>
-  <p>Per-monitor virtual desktops, a drag-and-drop workspace overview, a floating scratchpad, and AltSnap-style mouse controls for Windows 10 and 11.</p>
+  <p><strong>Independent virtual desktops for every monitor on Windows.</strong></p>
+  <p>Windows switches every display at once. WindowAssist switches desktops on one monitor and leaves the others exactly where they are.</p>
 
   <p>
     <a href="https://github.com/DOBOFood/WindowAssist/releases/latest"><img src="https://img.shields.io/github/v/release/DOBOFood/WindowAssist?include_prereleases&style=flat-square&label=Release&color=0078D7" alt="Latest Release" /></a>
@@ -11,91 +12,105 @@
 
   <p>
     <a href="https://github.com/DOBOFood/WindowAssist/releases/latest">Download ZIP</a> ·
-    <a href="#why-floating-windows">Why floating windows?</a> ·
     <a href="#features">Features</a> ·
     <a href="#shortcuts">Shortcuts</a> ·
-    <a href="#install">Install</a>
+    <a href="#install">Install</a> ·
+    <a href="#under-the-hood">Under the hood</a>
   </p>
+
+  <video src="https://github.com/user-attachments/assets/91cae6aa-70c8-4848-a72c-03af4557b698" controls></video>
 </div>
 
-![Workspace overview and Pocket](.github/media/overview.jpg)
+## What it is
 
-## Why floating windows
+WindowAssist is a window manager for people who don't want tiling. Windows stay floating and stay where you put them: no forced grid, no YAML rules, no layout that jumps when a popup opens.
 
-Most people assume tiling window managers are the goal for keyboard productivity, until they use one on Windows. Forced grids get in the way of games, dialogs, and small tools, and you end up maintaining window rules just to stop layouts from jumping when a popup opens. Floating windows work better for most daily work: you can keep a browser or editor maximized, tuck a terminal or chat window over a corner, and leave everything else where you put it. Windows falls short on workspace navigation: built-in virtual desktops switch every monitor together with an animation, and tools like AltSnap only drag and resize without managing desktops. WindowAssist keeps normal floating windows and fixes the navigation around them.
-
-| | Windows built-in | Komorebi / GlazeWM | WindowAssist |
-| :--- | :--- | :--- | :--- |
-| Desktop scope | All monitors together | Per monitor | Per monitor (up to 9) |
-| Switching | Animated | Instant | Instant |
-| Window layout | Floating | Forced tiling | Floating |
-| Move and resize | Title bar and edges | Keyboard and gaps | Drag anywhere + Aero Snap |
-| Overview and scratchpad | Win+Tab only | None built in | Drag-and-drop Overview + Pocket |
-| Configuration | Windows Settings | YAML files | Settings UI |
+On top of that, it adds the navigation Windows is missing. Each monitor gets its own desktops with instant switching (a mouse-wheel strip or a radial menu at the cursor), there is a drag-and-drop overview, an optional scratchpad for temporary windows, and AltSnap-style drag and resize.
 
 ## Features
 
-### Per-monitor virtual desktops
+- **Per-monitor virtual desktops, up to 9 on each monitor** (8 by default on primary, 4 on secondary — configurable). Switch to desktop 3 on your main screen and the browser on the second monitor stays untouched. Switching has no transition animation, and an optional on-screen badge shows the active desktop number. Hold the modifier and Shift while switching to carry the active window with you. Scrolling with the modifier held shows a compact strip of desktop icons and commits only on release, so you can flick through desktops without flicker. Empty desktops can be skipped.
+- **Radial menu.** Hold the modifier and middle-click to open a ring of desktops around the cursor: up to 8 sectors, each with the desktop's main app icon and mini-icons for the rest. Flick toward a sector and release to jump there, or release in the center to cancel.
+- **Overview.** A full-screen, Mission Control-style view of the active monitor's desktops. Hover to peek at windows, Ctrl-click to select several and drag them to another desktop, right-click for quick actions, middle-click to close a window. Drag a window to reorder it inside its desktop, and drag one desktop onto another to swap them. Each monitor gets its own Overview instance, so different resolutions and DPI don't make the window jump when you switch screens.
+- **The Pocket.** A scratchpad that isn't tied to any single desktop. Drag a terminal or chat window into it and summon it over whatever desktop you're on. When you click behind a pocketed window, it dims to 50% opacity so you can work underneath it. If you don't need it, turn Pocket off in Settings: its sidebar disappears from the Overview and its hotkeys are freed for other actions.
+- **Drag and resize from anywhere.** Hold the modifier and drag any window by its middle, or resize it from the nearest edge or corner. Windows snap to screen edges with native Aero Snap previews. Click to bring the window under the cursor to the front (Layer Peeker), keep clicking to cycle through stacked windows, and pin a window above the others.
+- **Title bars, taskbar, and Alt+Tab.** Title bars can auto-hide and reappear when you hover the top edge, and you can optionally hide the Windows taskbar button list. The Alt+Tab switcher lists windows from all desktops, with the workspace number on each card. Switching desktops with the modifier updates the Alt+Tab history on release, so jumping back to the previous desktop works without a mouse click.
+- **Automatic app placement.** Assign an app to a monitor and desktop in Settings, or in `config.json`, picking from your running apps. It opens in that place on every launch, and coordinates are remapped between monitors with different resolutions. Windows you move by hand stay where you put them.
+- **Settings UI.** Graphical settings for keybindings, appearance (5 Overview styles and OSD styling), profiles, and autostart. The primary modifier can be switched from Left Alt to CapsLock, NumLock, Win, and others in one click. The interface is available in 12 languages, and settings can be exported and imported as JSON.
 
-Switching to desktop 3 on your main screen leaves your browser or docs untouched on the second monitor, with no transition animation. Hold <kbd>NumLock</kbd> + <kbd>Shift</kbd> while switching to outline the active window and carry it with you. An optional on-screen badge shows the current desktop number, and window coordinates are saved to `state.json` and Win32 properties so windows do not stay off-screen if the app closes unexpectedly.
+## How it compares
 
-### Overview canvas and The Pocket
-
-Press <kbd>NumLock</kbd> + <kbd>Tab</kbd> (or <kbd>Space</kbd>) to open a full-screen overview of the workspaces on your active monitor. You can hover cards to peek at windows, <kbd>Ctrl</kbd>-click several windows to drag them together to another desktop, right-click for quick actions (center at 70%, maximize, minimize, close), or middle-click to close apps and remove workspaces. It includes five visual styles: Classic, Frosted Glass, Minimalist, Compact, and High Contrast.
-
-Drag any window into **The Pocket** (or press <kbd>NumLock</kbd> + <kbd>C</kbd>) to detach it from individual desktops. Summon or hide pocketed tools over any workspace with <kbd>NumLock</kbd> + <kbd>MButton</kbd>, or cycle through them with <kbd>NumLock</kbd> + <kbd>F</kbd>. When you click behind a pocketed window, it fades to 50% opacity so you can read or type underneath, then returns to 100% when focused again.
-
-### Mouse dragging, Aero Snap, and window layering
-
-Hold <kbd>NumLock</kbd> anywhere inside a window:
-
-- Drag <kbd>LButton</kbd> to move a window from anywhere inside it, pulling maximized windows under your cursor.
-- Drag <kbd>RButton</kbd> for 9-zone resizing from the nearest edge or corner.
-- Drag to any screen edge or corner for native Aero Snap previews.
-- Click <kbd>LButton</kbd> (Layer Peeker) to bring the window directly under your cursor to the front, or keep clicking in the same spot to cycle through overlapping windows.
-- Click <kbd>RButton</kbd> or press <kbd>E</kbd> to pin a floating window above other windows on the active desktop.
-
-### Title bars and cross-desktop Alt+Tab
-
-Win32 windows can auto-hide their title bars to save vertical space and reveal them when you hover the top edge, with dark DWM captions applied where supported (browsers, games, and custom frames are ignored). The built-in <kbd>Alt</kbd> + <kbd>Tab</kbd> switcher lists windows across all desktops with `WS 1`, `WS 2` badges, and jumps straight to that window and desktop when you release <kbd>Alt</kbd> or click a card. An optional setting also hides the taskbar's running task list.
-
-### Settings UI
-
-Press <kbd>NumLock</kbd> + <kbd>I</kbd> to change keybindings, appearance, and profiles in a graphical settings window. If your keyboard has no <kbd>NumLock</kbd>, you can replace the primary modifier across the whole profile with <kbd>CapsLock</kbd>, <kbd>Alt</kbd>, <kbd>Win</kbd>, or another key in one click. Settings also include Task Scheduler autostart (with admin rights and no UAC prompt at login), 12 UI languages, and JSON export/import.
-
-![WindowAssist keybindings settings](.github/media/settings.png)
+| | Windows built-in | Actual Virtual Desktops | PowerToys | WindowAssist |
+| :--- | :--- | :--- | :--- | :--- |
+| Desktops per monitor | No, all together | Yes, Independent mode | No, all together | Yes (up to 9) |
+| Switching | Animated | Instant | Animated | Instant |
+| Layout | Floating | Floating | Floating (+ FancyZones) | Floating, no tiling |
+| Drag/resize from anywhere in a window | No | No | Yes (Grab And Move) | Yes + Aero Snap |
+| Overview + scratchpad | Win+Tab only | Switcher panel | No | Drag-and-drop Overview + optional Pocket |
+| Price / config | Included / Settings | Paid (trial) | Free / Settings | Free (MIT) / Settings UI |
 
 ## Shortcuts
 
-All shortcuts can be rebound in Settings (<kbd>NumLock</kbd> + <kbd>I</kbd>).
+All shortcuts can be rebound in Settings (<kbd>LAlt</kbd> + <kbd>I</kbd>). `LAlt` is the left Alt key only, so Right Alt / AltGr still works for typing special characters.
+
+If you use <kbd>Alt</kbd> + <kbd>Shift</kbd> to switch keyboard layouts in Windows, it will clash with the default move prefix. Change the primary modifier (for example, to <kbd>NumLock</kbd> or <kbd>CapsLock</kbd>) or rebind the move prefix in Settings.
 
 | Action | Default shortcut |
 | :--- | :--- |
-| Workspace overview | <kbd>NumLock</kbd> + <kbd>Tab</kbd> or <kbd>Space</kbd> |
-| Switch desktop (1-9) | <kbd>NumLock</kbd> + <kbd>1</kbd>..<kbd>9</kbd> |
-| Carry window to desktop (1-9) | <kbd>NumLock</kbd> + <kbd>Shift</kbd> + <kbd>1</kbd>..<kbd>9</kbd> |
-| Previous / next desktop | <kbd>NumLock</kbd> + <kbd>Z</kbd> / <kbd>X</kbd> (or <kbd>WheelUp</kbd> / <kbd>WheelDown</kbd>) |
-| Move / resize window (mouse) | Hold <kbd>NumLock</kbd> + drag <kbd>LButton</kbd> / <kbd>RButton</kbd> |
-| Move / resize window (keyboard) | <kbd>NumLock</kbd> + <kbd>Arrows</kbd> / <kbd>NumLock</kbd> + <kbd>Alt</kbd> + <kbd>Arrows</kbd> |
-| Layer Peeker / pin window | Hold <kbd>NumLock</kbd> + click <kbd>LButton</kbd> / <kbd>RButton</kbd> (or <kbd>E</kbd>) |
-| Pocket: toggle / cycle / summon | <kbd>NumLock</kbd> + <kbd>C</kbd> / <kbd>F</kbd> / <kbd>MButton</kbd> |
-| Cross-desktop switcher | <kbd>Alt</kbd> + <kbd>Tab</kbd> |
-| Close / minimize window | <kbd>NumLock</kbd> + <kbd>Q</kbd> / <kbd>A</kbd> |
-| Settings / reload / panic recover | <kbd>NumLock</kbd> + <kbd>I</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>Insert</kbd> |
+| Workspace overview | <kbd>LAlt</kbd> + <kbd>Space</kbd> |
+| Switch desktop (1-9) | <kbd>LAlt</kbd> + <kbd>1</kbd>..<kbd>9</kbd> |
+| Carry window to desktop (1-9) | <kbd>LAlt</kbd> + <kbd>Shift</kbd> + <kbd>1</kbd>..<kbd>9</kbd> |
+| Previous / next desktop | <kbd>LAlt</kbd> + <kbd>Z</kbd> / <kbd>X</kbd>, or hold <kbd>LAlt</kbd> and scroll the wheel (icon strip, switches on release) |
+| Radial desktop menu | Hold <kbd>LAlt</kbd> + <kbd>MButton</kbd>, flick to a sector, release |
+| Move window (mouse) | Hold <kbd>LAlt</kbd> + drag <kbd>LButton</kbd> |
+| Resize window (mouse) | Hold <kbd>LAlt</kbd> + drag <kbd>RButton</kbd> |
+| Move window (keyboard) | <kbd>LAlt</kbd> + <kbd>Arrows</kbd> |
+| Resize window (keyboard) | <kbd>LAlt</kbd> + <kbd>Ctrl</kbd> + <kbd>Arrows</kbd> |
+| Layer Peeker | Hold <kbd>LAlt</kbd> + quick-click <kbd>LButton</kbd> (drag moves) |
+| Pin window above others | Hold <kbd>LAlt</kbd> + quick-click <kbd>RButton</kbd> (drag resizes), or <kbd>LAlt</kbd> + <kbd>E</kbd> |
+| Pocket: toggle / cycle / summon | <kbd>LAlt</kbd> + <kbd>C</kbd> / <kbd>F</kbd> / <kbd>V</kbd> |
+| Cross-desktop Alt+Tab | <kbd>Alt</kbd> + <kbd>Tab</kbd> |
+| Close / minimize window | <kbd>LAlt</kbd> + <kbd>Q</kbd> / <kbd>A</kbd> |
+| Settings / reload / panic key | <kbd>LAlt</kbd> + <kbd>I</kbd> / <kbd>LAlt</kbd> + <kbd>Ctrl</kbd> + <kbd>R</kbd> / <kbd>LAlt</kbd> + <kbd>Insert</kbd> |
 
 ## Install
 
-Download `WindowAssist-vX.Y.Z.zip` from [Releases](https://github.com/DOBOFood/WindowAssist/releases/latest), extract it anywhere, and run `WindowAssist.exe`. Because the binary is unsigned, Windows SmartScreen may ask for confirmation on the first launch (**More info -> Run anyway**).
+Download `WindowAssist-vX.Y.Z.zip` from [Releases](https://github.com/DOBOFood/WindowAssist/releases/latest), extract it anywhere, and run `WindowAssist.exe`. There is no installer and no account.
 
-To run or build from source on Windows 10 (1809+) or 11 (x64) with [AutoHotkey v2.0+](https://www.autohotkey.com/):
+The binary is unsigned, so SmartScreen may warn on the first launch. Click **More info → Run anyway**.
 
-```bash
+WindowAssist asks for Administrator rights on launch so that its hotkeys and window dragging also work over elevated windows (Task Manager, Windows Terminal, IDEs). Everything it does is in the source in this repository, so you can check it first. While it runs, it temporarily changes two registry values (`ForegroundFlashCount` and `ForegroundLockTimeout`). The originals are saved to `system-backup.json` and restored on exit.
+
+To run or build from source, you need Windows 10 (1809 or later) or 11 (x64) and [AutoHotkey v2.0+](https://www.autohotkey.com/):
+
+```powershell
 git clone https://github.com/DOBOFood/WindowAssist.git
 cd WindowAssist
-WindowAssist.ahk   # or run build.bat to compile into dist/
+.\WindowAssist.ahk   # run from source
+.\build.bat          # or compile into dist\
 ```
 
-WindowAssist requests Administrator privileges on launch so hotkeys and window dragging work over elevated windows (Task Manager, Windows Terminal, IDEs). Any temporary registry tweaks (`ForegroundFlashCount`, `ForegroundLockTimeout`) are backed up to `system-backup.json` and restored when you exit. If anything ever gets stuck, press <kbd>NumLock</kbd> + <kbd>Insert</kbd> (the panic key) to unhook hotkeys and pull every window back to your primary display.
+`build.bat` downloads the Ahk2Exe compiler and the AutoHotkey runtime if they aren't installed.
+
+### Uninstall
+
+Turn off autostart in Settings, exit the app, and delete the folder. Registry values are restored on a normal exit.
+
+If something gets stuck while WindowAssist is running, press <kbd>LAlt</kbd> + <kbd>Insert</kbd> (the panic key). It closes the app, unhooks all hotkeys, and moves windows that inactive desktops had parked off-screen back onto the primary display.
+
+## Under the hood
+
+- **Core:** AutoHotkey v2 with low-level mouse hooks for responsive dragging, Win32/DWM window tracking, and per-monitor desktop state saved to `state.json`, so windows are recovered after a crash.
+- **UI:** WebView2 (HTML/CSS/JS) for the Overview and Settings, talking to the AHK core over IPC. Frontend defaults are generated from the AHK settings source (`tools/gen_defaults.ahk`).
+- **Config:** a versioned schema with migrations for older configs, atomic saves for config and state, and registry backup and restore.
+- **Delivery:** `build.bat` (Ahk2Exe) builds a portable ZIP of about 0.9 MB. A GitHub Action prepares WinGet manifest pull requests for each release, and tests and validation run on a Windows CI runner.
+- **i18n:** 12 UI languages, checked for completeness by `tools/check_i18n.js`.
+
+## Contributing
+
+Bug reports, ideas, and pull requests are welcome in [Issues](https://github.com/DOBOFood/WindowAssist/issues) and [Pull Requests](https://github.com/DOBOFood/WindowAssist/pulls).
+
+If you change AHK code or settings, run `tests/run.ahk` and keep generated defaults and translations in sync (`tools/gen_defaults.ahk` and `node tools/check_i18n.js`).
 
 ## License
 
