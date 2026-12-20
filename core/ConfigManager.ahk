@@ -161,7 +161,8 @@ class ConfigManager {
             ),
             "rules", Map(
                 "groupedProcesses", ["prismlauncher.exe"],
-                "ignoreProcesses", []
+                "ignoreProcesses", [],
+                "appAssignments", []
             )
         )
     }
@@ -490,6 +491,11 @@ class ConfigManager {
                 Rules.ignoreProcesses := Map()
                 for p in r["ignoreProcesses"]
                     Rules.ignoreProcesses[StrLower(p)] := true
+            }
+            if r.Has("appAssignments") && (r["appAssignments"] is Array) {
+                Rules.appAssignments := AppRules.SanitizeList(r["appAssignments"])
+            } else {
+                Rules.appAssignments := []
             }
         }
 

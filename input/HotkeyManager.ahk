@@ -615,6 +615,39 @@ SettingsIPCHandler(data, webInst, settingsGui := 0) {
         kind := data.Has("kind") ? String(data["kind"]) : "1"
         ShowOSD(kind)
     }
+    else if (action == "GET_RUNNING_APPS") {
+        seen := Map()
+        appsList := []
+        for h in WinGetList() {
+            if (!IsManagedWindow(h))
+                continue
+            pName := ""
+            title := ""
+            try pName := WinGetProcessName("ahk_id " h)
+            try title := WinGetTitle("ahk_id " h)
+            if (pName == "")
+                continue
+            pLow := StrLower(pName)
+            if (seen.Has(pLow))
+                continue
+            seen[pLow] := true
+            appsList.Push(Map("process", pName, "title", title))
+        }
+        ; Sort case-insensitively by process name
+        i := 2
+        while (i <= appsList.Length) {
+            cur := appsList[i]
+            j := i - 1
+            while (j >= 1 && StrCompare(appsList[j]["process"], cur["process"], false) > 0) {
+                appsList[j + 1] := appsList[j]
+                j--
+            }
+            appsList[j + 1] := cur
+            i++
+        }
+        if (webInst)
+            WebViewManager.Send(webInst, Map("action", "RUNNING_APPS_LIST", "apps", appsList))
+    }
     else if (action == "APPLY_PRIMARY_MODIFIER") {
         if (data.Has("profile") && data.Has("primaryModifier") && data.Has("binds")) {
             pName := String(data["profile"])

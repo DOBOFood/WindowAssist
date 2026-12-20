@@ -238,6 +238,17 @@ Object.assign(window.I18N, {
     "radialDeadzonePx": "Merkez ölü bölge (px)",
     "radialDeadzonePx_desc": "Bırakmanın geçişi iptal ettiği merkez yarıçapı.",
     "radialRadiusPx": "Halka yarıçapı (px)",
-    "radialRadiusPx_desc": "İmleç etrafındaki radyal menünün dış yarıçapı."
+    "radialRadiusPx_desc": "İmleç etrafındaki radyal menünün dış yarıçapı.",
+    "groupAppRules": "Otomatik Uygulama Kuralları",
+    "appRulesDesc": "Uygulamaları ilk açılışta belirli bir monitöre ve çalışma alanına atayın. Manuel taşımalar yeniden yüklemede korunur.",
+    "addAppRuleBtn": "+ Kural",
+    "pickRunningAppPlaceholder": "Çalışan uygulama seç...",
+    "refreshRunningAppsBtn": "Çalışan uygulamaları yenile",
+    "appRuleProcess": "islem.exe",
+    "appRuleTitleFilter": "Başlık filtresi (isteğe bağlı)",
+    "appRuleMonitor": "Mon",
+    "appRuleWorkspace": "WS",
+    "appRulesEmpty": "Henüz kural yok. Çalışan bir uygulama seçin veya '+ Kural' tıklayın.",
+    "removeAppRuleTooltip": "Kuralı sil"
   }
 });

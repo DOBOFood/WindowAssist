@@ -397,6 +397,7 @@ function syncFormValues() {
     elPocketEnabled.checked = isPocketEnabled();
   }
   updatePocketControlsState();
+  renderAppRulesList();
 
   const elSettingsTheme = document.getElementById("app_settingsTheme");
   if (elSettingsTheme) {
@@ -490,6 +491,130 @@ function updatePocketControlsState() {
     const row = document.getElementById(rowId);
     if (row) row.classList.toggle("is-disabled", !enabled);
   }
+}
+
+// ------------------------------------------------------------ App Rules
+
+let runningAppsCache = [];
+
+function getAppRulesList() {
+  if (!currentConfig.rules || typeof currentConfig.rules !== "object") {
+    currentConfig.rules = {};
+  }
+  if (!Array.isArray(currentConfig.rules.appAssignments)) {
+    currentConfig.rules.appAssignments = [];
+  }
+  return currentConfig.rules.appAssignments;
+}
+
+function saveAppRules() {
+  saveConfigToStorage();
+  sendToAhk("SET_SETTING", { key: "rules.appAssignments", value: getAppRulesList() });
+}
+
+function requestRunningApps() {
+  sendToAhk("GET_RUNNING_APPS", {});
+}
+
+function renderRunningAppsSelect() {
+  const sel = document.getElementById("running-apps-select");
+  if (!sel) return;
+  const placeholder = t("pickRunningAppPlaceholder");
+  let html = `<option value="">${escapeHtml(placeholder)}</option>`;
+  for (const app of runningAppsCache) {
+    if (!app || !app.process) continue;
+    const label = app.title ? `${app.process} — ${app.title.slice(0, 32)}` : app.process;
+    html += `<option value="${escapeHtml(app.process)}">${escapeHtml(label)}</option>`;
+  }
+  sel.innerHTML = html;
+}
+
+function onRunningAppPicked(selEl) {
+  if (!selEl || !selEl.value) return;
+  addAppRule(selEl.value);
+  selEl.value = "";
+}
+
+function addAppRule(processName) {
+  const list = getAppRulesList();
+  list.push({
+    process: String(processName || "").trim().toLowerCase(),
+    titleContains: "",
+    class: "",
+    mon: 1,
+    ws: 1,
+    enabled: 1
+  });
+  saveAppRules();
+  renderAppRulesList();
+}
+
+function updateAppRule(idx, field, value) {
+  const list = getAppRulesList();
+  if (!list[idx]) return;
+  if (field === "process") {
+    list[idx].process = String(value || "").trim().toLowerCase();
+  } else if (field === "titleContains" || field === "class") {
+    list[idx][field] = String(value || "").trim();
+  } else if (field === "mon") {
+    const n = parseInt(value, 10);
+    list[idx].mon = isNaN(n) ? 1 : Math.min(4, Math.max(1, n));
+  } else if (field === "ws") {
+    const n = parseInt(value, 10);
+    list[idx].ws = isNaN(n) ? 1 : Math.min(9, Math.max(1, n));
+  } else if (field === "enabled") {
+    list[idx].enabled = value ? 1 : 0;
+  }
+  saveAppRules();
+}
+
+function removeAppRule(idx) {
+  const list = getAppRulesList();
+  if (idx < 0 || idx >= list.length) return;
+  list.splice(idx, 1);
+  saveAppRules();
+  renderAppRulesList();
+}
+
+function renderAppRulesList() {
+  const container = document.getElementById("app-rules-list");
+  if (!container) return;
+  const list = getAppRulesList();
+  if (!list.length) {
+    container.innerHTML = `<div class="app-rules-empty">${escapeHtml(t("appRulesEmpty"))}</div>`;
+    return;
+  }
+
+  let html = "";
+  list.forEach((rule, idx) => {
+    const enabled = (rule.enabled === undefined) ? true : !!rule.enabled;
+    const proc = rule.process || "";
+    const titleFilter = rule.titleContains || "";
+    const mon = Math.min(4, Math.max(1, parseInt(rule.mon, 10) || 1));
+    const ws = Math.min(9, Math.max(1, parseInt(rule.ws, 10) || 1));
+
+    let monOpts = "";
+    for (let m = 1; m <= 4; m++) {
+      monOpts += `<option value="${m}" ${m === mon ? "selected" : ""}>${escapeHtml(t("appRuleMonitor"))} ${m}</option>`;
+    }
+    let wsOpts = "";
+    for (let w = 1; w <= 9; w++) {
+      wsOpts += `<option value="${w}" ${w === ws ? "selected" : ""}>${escapeHtml(t("appRuleWorkspace"))} ${w}</option>`;
+    }
+
+    html += `<div class="app-rule-row">
+      <label class="switch app-rule-toggle">
+        <input type="checkbox" ${enabled ? "checked" : ""} onchange="updateAppRule(${idx}, 'enabled', this.checked)">
+        <span class="slider"></span>
+      </label>
+      <input type="text" class="app-rule-input app-rule-proc" value="${escapeHtml(proc)}" placeholder="${escapeHtml(t("appRuleProcess"))}" onchange="updateAppRule(${idx}, 'process', this.value)">
+      <input type="text" class="app-rule-input app-rule-title" value="${escapeHtml(titleFilter)}" placeholder="${escapeHtml(t("appRuleTitleFilter"))}" onchange="updateAppRule(${idx}, 'titleContains', this.value)">
+      <select class="select-custom app-rule-select" onchange="updateAppRule(${idx}, 'mon', this.value)">${monOpts}</select>
+      <select class="select-custom app-rule-select" onchange="updateAppRule(${idx}, 'ws', this.value)">${wsOpts}</select>
+      <button type="button" class="btn-reset app-rule-remove" onclick="removeAppRule(${idx})" title="${escapeHtml(t("removeAppRuleTooltip"))}">✕</button>
+    </div>`;
+  });
+  container.innerHTML = html;
 }
 
 function updateAnimationDurationControlState() {
@@ -1366,6 +1491,10 @@ if (window.chrome && window.chrome.webview) {
     if (msg && msg.action === "SETTINGS_IMPORT_FAILED") {
       alert(t("settingsImportFailed"));
     }
+    if (msg && msg.action === "RUNNING_APPS_LIST" && Array.isArray(msg.apps)) {
+      runningAppsCache = msg.apps;
+      renderRunningAppsSelect();
+    }
     if (msg && msg.action === "LOAD_CONFIG" && msg.config) {
       currentConfig = deepMerge(window.DEFAULT_CONFIG, msg.config);
       if (currentConfig.language) {
@@ -1389,4 +1518,5 @@ document.addEventListener("DOMContentLoaded", () => {
   renderLanguageOptions();
   syncFormValues();
   sendToAhk("SETTINGS_READY", {});
+  requestRunningApps();
 });

@@ -52,6 +52,7 @@ ListLines(false)
 #Include core/App.ahk
 
 ; 4. Include Functional Modules
+#Include modules/Workspaces/AppRules.ahk
 #Include modules/Workspaces/WorkspaceManager.ahk
 #Include modules/Workspaces/WheelSwitcher.ahk
 #Include modules/Workspaces/RadialMenu.ahk

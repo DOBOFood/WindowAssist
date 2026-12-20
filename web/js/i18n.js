@@ -266,7 +266,19 @@ const I18N = {
     radialDeadzonePx: "Мёртвая зона в центре (px)",
     radialDeadzonePx_desc: "Радиус от центра меню, внутри которого отпускание клавиши отменяет переключение.",
     radialRadiusPx: "Радиус кольца (px)",
-    radialRadiusPx_desc: "Внешний радиус радиального меню рабочих столов вокруг курсора."
+    radialRadiusPx_desc: "Внешний радиус радиального меню рабочих столов вокруг курсора.",
+
+    groupAppRules: "Автоправила окон",
+    appRulesDesc: "Назначайте приложения на нужный монитор и рабочий стол при первом запуске окна. Ручное перемещение существующих окон сохраняется при перезагрузке.",
+    addAppRuleBtn: "+ Правило",
+    pickRunningAppPlaceholder: "Выбрать запущенное...",
+    refreshRunningAppsBtn: "Обновить список запущенных приложений",
+    appRuleProcess: "процесс.exe",
+    appRuleTitleFilter: "Фильтр заголовка (опционально)",
+    appRuleMonitor: "Мон",
+    appRuleWorkspace: "Стол",
+    appRulesEmpty: "Правил пока нет. Выберите запущенное приложение или нажмите «+ Правило».",
+    removeAppRuleTooltip: "Удалить правило"
   },
 
   en: {
@@ -536,7 +548,19 @@ const I18N = {
     radialDeadzonePx: "Center deadzone (px)",
     radialDeadzonePx_desc: "Radius from the menu center where releasing cancels the switch.",
     radialRadiusPx: "Ring radius (px)",
-    radialRadiusPx_desc: "Outer radius of the workspace radial menu around the cursor."
+    radialRadiusPx_desc: "Outer radius of the workspace radial menu around the cursor.",
+
+    groupAppRules: "App Auto-Assignment Rules",
+    appRulesDesc: "Assign apps to a target monitor and workspace when their window first opens. Manual moves of existing windows are preserved across reloads.",
+    addAppRuleBtn: "+ Rule",
+    pickRunningAppPlaceholder: "Pick running app...",
+    refreshRunningAppsBtn: "Refresh running apps",
+    appRuleProcess: "process.exe",
+    appRuleTitleFilter: "Title filter (optional)",
+    appRuleMonitor: "Mon",
+    appRuleWorkspace: "WS",
+    appRulesEmpty: "No rules yet. Pick a running app or click '+ Rule'.",
+    removeAppRuleTooltip: "Delete rule"
   }
 };
 

@@ -238,6 +238,17 @@ Object.assign(window.I18N, {
     "radialDeadzonePx": "中央デッドゾーン (px)",
     "radialDeadzonePx_desc": "離したときに切替をキャンセルする中央半径です。",
     "radialRadiusPx": "リング半径 (px)",
-    "radialRadiusPx_desc": "カーソル周囲の放射メニューの外半径です。"
+    "radialRadiusPx_desc": "カーソル周囲の放射メニューの外半径です。",
+    "groupAppRules": "アプリの自動割り当てルール",
+    "appRulesDesc": "アプリを初回起動時に指定のモニターとデスクトップへ配置します。手動移動はリロード後も保持されます。",
+    "addAppRuleBtn": "+ ルール",
+    "pickRunningAppPlaceholder": "実行中のアプリを選択...",
+    "refreshRunningAppsBtn": "実行中のアプリを更新",
+    "appRuleProcess": "process.exe",
+    "appRuleTitleFilter": "タイトルフィルター (任意)",
+    "appRuleMonitor": "Mon",
+    "appRuleWorkspace": "WS",
+    "appRulesEmpty": "ルールはありません。実行中のアプリを選ぶか「+ ルール」を押してください。",
+    "removeAppRuleTooltip": "ルールを削除"
   }
 });

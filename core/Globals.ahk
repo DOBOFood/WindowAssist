@@ -16,7 +16,8 @@ global Rules := {
     titleBarIgnoreProcesses: Map(),
     titleBarIgnoreClasses: Map(),
     pinningIgnoreProcesses: Map(),
-    gameClasses: Map()
+    gameClasses: Map(),
+    appAssignments: []
 }
 
 global maxWorkspacesPerMon  := [8, 4, 4, 4]

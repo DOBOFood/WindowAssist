@@ -212,7 +212,14 @@ const DEFAULT_CONFIG = {
       }
     }
   },
-  "language": "en"
+  "language": "en",
+  "rules": {
+    "appAssignments": [],
+    "groupedProcesses": [
+      "prismlauncher.exe"
+    ],
+    "ignoreProcesses": []
+  }
 };
 
 window.DEFAULT_CONFIG = DEFAULT_CONFIG;

@@ -238,6 +238,17 @@ Object.assign(window.I18N, {
     "radialDeadzonePx": "中心死区 (px)",
     "radialDeadzonePx_desc": "在菜单中心松开时取消切换的半径。",
     "radialRadiusPx": "圆环半径 (px)",
-    "radialRadiusPx_desc": "围绕光标的径向菜单外半径。"
+    "radialRadiusPx_desc": "围绕光标的径向菜单外半径。",
+    "groupAppRules": "应用自动分配规则",
+    "appRulesDesc": "在应用窗口首次打开时将其分配到指定显示器和工作区。重载后保留手动移动的位置。",
+    "addAppRuleBtn": "+ 规则",
+    "pickRunningAppPlaceholder": "选择运行中的应用...",
+    "refreshRunningAppsBtn": "刷新运行中的应用",
+    "appRuleProcess": "process.exe",
+    "appRuleTitleFilter": "标题筛选 (可选)",
+    "appRuleMonitor": "显示器",
+    "appRuleWorkspace": "工作区",
+    "appRulesEmpty": "暂无规则。请选择运行中的应用或点击“+ 规则”。",
+    "removeAppRuleTooltip": "删除规则"
   }
 });

@@ -238,6 +238,17 @@ Object.assign(window.I18N, {
     "radialDeadzonePx": "중앙 데드존 (px)",
     "radialDeadzonePx_desc": "메뉴 중앙에서 손을 뗄 때 전환이 취소되는 반경입니다.",
     "radialRadiusPx": "링 반경 (px)",
-    "radialRadiusPx_desc": "커서 주변 원형 메뉴의 바깥 반경입니다."
+    "radialRadiusPx_desc": "커서 주변 원형 메뉴의 바깥 반경입니다.",
+    "groupAppRules": "앱 자동 배치 규칙",
+    "appRulesDesc": "앱 창이 처음 열릴 때 지정한 모니터와 작업공간에 배치합니다. 수동 이동은 다시 불러와도 유지됩니다.",
+    "addAppRuleBtn": "+ 규칙",
+    "pickRunningAppPlaceholder": "실행 중인 앱 선택...",
+    "refreshRunningAppsBtn": "실행 중인 앱 새로고침",
+    "appRuleProcess": "process.exe",
+    "appRuleTitleFilter": "제목 필터 (선택 사항)",
+    "appRuleMonitor": "Mon",
+    "appRuleWorkspace": "WS",
+    "appRulesEmpty": "규칙이 없습니다. 실행 중인 앱을 선택하거나 '+ 규칙'을 클릭하세요.",
+    "removeAppRuleTooltip": "규칙 삭제"
   }
 });

@@ -238,6 +238,17 @@ Object.assign(window.I18N, {
     "radialDeadzonePx": "Zone morte centrale (px)",
     "radialDeadzonePx_desc": "Rayon central dans lequel le relâchement annule le changement.",
     "radialRadiusPx": "Rayon de l’anneau (px)",
-    "radialRadiusPx_desc": "Rayon extérieur du menu radial autour du curseur."
+    "radialRadiusPx_desc": "Rayon extérieur du menu radial autour du curseur.",
+    "groupAppRules": "Règles automatiques d’applications",
+    "appRulesDesc": "Associez des applications à un moniteur et un bureau à l’ouverture. Les déplacements manuels sont conservés après rechargement.",
+    "addAppRuleBtn": "+ Règle",
+    "pickRunningAppPlaceholder": "Choisir une app ouverte...",
+    "refreshRunningAppsBtn": "Actualiser les apps ouvertes",
+    "appRuleProcess": "processus.exe",
+    "appRuleTitleFilter": "Filtre de titre (optionnel)",
+    "appRuleMonitor": "Écr",
+    "appRuleWorkspace": "Bur",
+    "appRulesEmpty": "Aucune règle. Choisissez une app ouverte ou cliquez sur '+ Règle'.",
+    "removeAppRuleTooltip": "Supprimer la règle"
   }
 });

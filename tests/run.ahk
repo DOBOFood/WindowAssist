@@ -32,6 +32,7 @@ OnTestError(err, mode) {
 #Include ..\modules\AltTab\CrossWorkspaceAltTab.ahk
 #Include ..\modules\Workspaces\WheelSwitcher.ahk
 #Include ..\modules\Workspaces\RadialMenu.ahk
+#Include ..\modules\Workspaces\AppRules.ahk
 #Include ..\input\HotkeyManager.ahk
 
 global gRun := 0
@@ -829,6 +830,63 @@ AssertTrue("settings expose radial deadzone", InStr(settingsHtmlText, 'id="gen_r
 AssertTrue("settings expose radial radius", InStr(settingsHtmlText, 'id="gen_radial_radiusPx"') > 0)
 for key in ["act_radial_menu", "act_radial_menu_desc", "groupRadialMenu",
             "radialDeadzonePx", "radialDeadzonePx_desc", "radialRadiusPx", "radialRadiusPx_desc"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
+
+; ------------------------------------------------------------------ AppRules
+
+AssertTrue("defaults include rules.appAssignments array", defaults.Has("rules") && defaults["rules"].Has("appAssignments") && (defaults["rules"]["appAssignments"] is Array))
+AssertTrue("generated defaults.js exposes appAssignments", InStr(jsDefaults, '"appAssignments"') > 0)
+
+dirtyRules := [
+    Map("process", "", "mon", 1, "ws", 1, "enabled", 1),
+    Map("process", "  Brave.exe  ", "titleContains", " Docs ", "class", "", "mon", 99, "ws", 15, "enabled", 1),
+    Map("process", "code.exe", "mon", 0, "ws", -2, "enabled", 0)
+]
+cleanRules := AppRules.SanitizeList(dirtyRules)
+AssertEq("SanitizeList drops blank process", cleanRules.Length, 2)
+AssertEq("SanitizeList trims and lowercases process", cleanRules[1]["process"], "brave.exe")
+AssertEq("SanitizeList trims titleContains", cleanRules[1]["titleContains"], "Docs")
+AssertEq("SanitizeList clamps mon high", cleanRules[1]["mon"], 4)
+AssertEq("SanitizeList clamps ws high", cleanRules[1]["ws"], 9)
+AssertEq("SanitizeList clamps mon low", cleanRules[2]["mon"], 1)
+AssertEq("SanitizeList clamps ws low", cleanRules[2]["ws"], 1)
+AssertEq("SanitizeList preserves disabled flag", cleanRules[2]["enabled"], 0)
+
+matchRules := [
+    Map("process", "code.exe", "titleContains", "", "class", "", "mon", 2, "ws", 1, "enabled", 0),
+    Map("process", "brave.exe", "titleContains", "youtube", "class", "", "mon", 2, "ws", 3, "enabled", 1),
+    Map("process", "brave.exe", "titleContains", "", "class", "", "mon", 1, "ws", 1, "enabled", 1),
+    Map("process", "explorer.exe", "titleContains", "", "class", "CabinetWClass", "mon", 1, "ws", 2, "enabled", 1)
+]
+r1 := AppRules.Match(matchRules, "BRAVE.EXE", "Chrome_WidgetWin_1", "My YouTube Music")
+AssertTrue("AppRules.Match specific title rule wins first", r1 is Map && r1["mon"] == 2 && r1["ws"] == 3)
+r2 := AppRules.Match(matchRules, "brave.exe", "Chrome_WidgetWin_1", "GitHub")
+AssertTrue("AppRules.Match falls back to general process rule", r2 is Map && r2["mon"] == 1 && r2["ws"] == 1)
+AssertEq("AppRules.Match ignores disabled rule", AppRules.Match(matchRules, "code.exe", "", "VS Code"), 0)
+AssertEq("AppRules.Match requires matching class when specified", AppRules.Match(matchRules, "explorer.exe", "Progman", "Desktop"), 0)
+r3 := AppRules.Match(matchRules, "explorer.exe", "CabinetWClass", "Downloads")
+AssertTrue("AppRules.Match matches explicit class", r3 is Map && r3["ws"] == 2)
+
+t1 := AppRules.ResolveTarget(Map("mon", 2, "ws", 8), 1, [6, 4])
+AssertEq("ResolveTarget clamps disconnected mon to 1", t1.mon, 1)
+AssertEq("ResolveTarget clamps ws to fallback monitor max", t1.ws, 6)
+t2 := AppRules.ResolveTarget(Map("mon", 2, "ws", 6), 2, [6, 4])
+AssertEq("ResolveTarget keeps valid mon 2", t2.mon, 2)
+AssertEq("ResolveTarget clamps ws to mon 2 max", t2.ws, 4)
+
+rm1 := AppRules.RemapRectToMonitor(100, 100, 2000, 1200, { l: 0, t: 0, r: 2560, b: 1440 }, { l: 3200, t: 0, r: 4550, b: 2400 }, false)
+AssertTrue("RemapRect clamps width to target monitor", rm1.w <= 1350 && rm1.w > 0)
+AssertTrue("RemapRect places window inside target bounds", rm1.x >= 3200 && rm1.x + rm1.w <= 4550 && rm1.y >= 0 && rm1.y + rm1.h <= 2400)
+rm2 := AppRules.RemapRectToMonitor(0, 0, 2560, 1440, { l: 0, t: 0, r: 2560, b: 1440 }, { l: 3200, t: 0, r: 4550, b: 2400 }, true)
+AssertEq("RemapRect maximized x snaps to dst left", rm2.x, 3200)
+AssertEq("RemapRect maximized y snaps to dst top", rm2.y, 0)
+
+AssertTrue("settings expose app-rules-list", InStr(settingsHtmlText, 'id="app-rules-list"') > 0)
+AssertTrue("settings expose btn-add-app-rule", InStr(settingsHtmlText, 'id="btn-add-app-rule"') > 0)
+for key in ["groupAppRules", "appRulesDesc", "addAppRuleBtn", "pickRunningAppPlaceholder",
+            "refreshRunningAppsBtn", "appRuleProcess", "appRuleTitleFilter",
+            "appRuleMonitor", "appRuleWorkspace", "appRulesEmpty", "removeAppRuleTooltip"] {
     AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
 }
 

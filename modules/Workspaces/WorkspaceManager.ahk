@@ -317,6 +317,7 @@ RegisterNewWindow(hwnd) {
     }
 
     ; Restore workspace binding from state.json if launching without cached window properties
+    matchedFromState := false
     if (propWs <= 0 && !hasHooksInitialized && FileExist(A_ScriptDir "\state.json")) {
         try {
             rawState := FileRead(A_ScriptDir "\state.json", "UTF-8")
@@ -333,6 +334,7 @@ RegisterNewWindow(hwnd) {
                                 wMon := Integer(sItem["mon"])
                             if sItem.Has("ws")
                                 assignedWs := Integer(sItem["ws"])
+                            matchedFromState := true
                             break
                         }
                     }
@@ -341,13 +343,38 @@ RegisterNewWindow(hwnd) {
         }
     }
 
-    curWs := currentWorkspaces[wMon]
-    shouldBeOff := (assignedWs != curWs)
     isMax := false
     try {
         style := WinGetStyle("ahk_id " hwnd)
         isMax := (style & 0x01000000) ; WS_MAXIMIZE
     }
+
+    origMon := wMon
+    matchedRule := 0
+    if (propWs <= 0 && !matchedFromState && Rules.appAssignments.Length > 0) {
+        pName := "", wClass := "", wTitle := ""
+        try pName := WinGetProcessName("ahk_id " hwnd)
+        try wClass := WinGetClass("ahk_id " hwnd)
+        try wTitle := WinGetTitle("ahk_id " hwnd)
+        matchedRule := AppRules.Match(Rules.appAssignments, pName, wClass, wTitle)
+        if (matchedRule) {
+            target := AppRules.ResolveTarget(matchedRule, MonitorGetCount(), maxWorkspacesPerMon)
+            wMon := target.mon
+            assignedWs := target.ws
+            if (wMon != origMon) {
+                srcArea := AppRules.GetMonitorWorkAreaRect(origMon)
+                dstArea := AppRules.GetMonitorWorkAreaRect(wMon)
+                remapped := AppRules.RemapRectToMonitor(wx, wy, ww, wh, srcArea, dstArea, isMax)
+                wx := remapped.x
+                wy := remapped.y
+                ww := remapped.w
+                wh := remapped.h
+            }
+        }
+    }
+
+    curWs := currentWorkspaces[wMon]
+    shouldBeOff := (assignedWs != curWs)
 
     info := {
         mon: wMon,
@@ -363,9 +390,26 @@ RegisterNewWindow(hwnd) {
     if (shouldBeOff) {
         SetWindowVisibility(hwnd, false)
     } else {
+        if (matchedRule && wMon != origMon) {
+            try {
+                if (isMax) {
+                    DllCall("ShowWindowAsync", "ptr", hwnd, "int", 9) ; SW_RESTORE
+                    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", wx, "int", wy, "int", 0, "int", 0, "uint", 0x4015)
+                    DllCall("ShowWindowAsync", "ptr", hwnd, "int", 3) ; SW_MAXIMIZE
+                } else {
+                    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", wx, "int", wy, "int", ww, "int", wh, "uint", 0x4014)
+                }
+            }
+        }
         stateKey := wMon "_" curWs
         if (desktopStates.Has(stateKey) && desktopStates[stateKey])
             AlignWindowToDesktopState(hwnd, false)
+    }
+
+    if (matchedRule) {
+        SetTimer(SaveState, -300)
+        if (OverviewController.isOpen)
+            SetTimer(() => OverviewController.PushStateToWeb(OverviewController.currentMon), -50)
     }
 }
 

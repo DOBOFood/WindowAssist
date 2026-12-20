@@ -238,6 +238,17 @@ Object.assign(window.I18N, {
     "radialDeadzonePx": "Martwa strefa na środku (px)",
     "radialDeadzonePx_desc": "Promień od środka menu, w którym puszczenie anuluje zmianę.",
     "radialRadiusPx": "Promień pierścienia (px)",
-    "radialRadiusPx_desc": "Zewnętrzny promień menu kołowego wokół kursora."
+    "radialRadiusPx_desc": "Zewnętrzny promień menu kołowego wokół kursora.",
+    "groupAppRules": "Reguły automatycznego przypisania",
+    "appRulesDesc": "Przypisuj aplikacje do wybranego monitora i pulpitu przy pierwszym otwarciu. Ręczne przenoszenie jest zachowywane po przeładowaniu.",
+    "addAppRuleBtn": "+ Reguła",
+    "pickRunningAppPlaceholder": "Wybierz działającą aplikację...",
+    "refreshRunningAppsBtn": "Odśwież listę aplikacji",
+    "appRuleProcess": "proces.exe",
+    "appRuleTitleFilter": "Filtr tytułu (opcjonalnie)",
+    "appRuleMonitor": "Mon",
+    "appRuleWorkspace": "Pulp",
+    "appRulesEmpty": "Brak reguł. Wybierz działającą aplikację lub kliknij '+ Reguła'.",
+    "removeAppRuleTooltip": "Usuń regułę"
   }
 });

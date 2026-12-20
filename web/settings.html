@@ -420,6 +420,26 @@
             </div>
           </div>
 
+          <!-- App Auto-Assignment Rules -->
+          <div class="settings-group">
+            <div class="group-title" data-i18n="groupAppRules">Автоправила окон</div>
+            <div class="group-cards">
+              <div class="setting-row app-rules-header-row">
+                <div class="setting-info">
+                  <div class="setting-desc" data-i18n="appRulesDesc">Назначайте приложения на нужный монитор и рабочий стол при первом запуске окна. Ручное перемещение существующих окон сохраняется при перезагрузке.</div>
+                </div>
+                <div class="setting-control-group app-rules-toolbar">
+                  <select id="running-apps-select" class="select-custom app-rules-select-running" onchange="onRunningAppPicked(this)">
+                    <option value="" data-i18n="pickRunningAppPlaceholder">Выбрать запущенное...</option>
+                  </select>
+                  <button type="button" class="btn-secondary btn-sm" onclick="requestRunningApps()" data-i18n-title="refreshRunningAppsBtn" title="Обновить список">↻</button>
+                  <button type="button" id="btn-add-app-rule" class="btn-secondary btn-sm" onclick="addAppRule('')" data-i18n="addAppRuleBtn">+ Правило</button>
+                </div>
+              </div>
+              <div id="app-rules-list" class="app-rules-list"></div>
+            </div>
+          </div>
+
           <!-- Pocket -->
           <div class="settings-group">
             <div class="group-title" data-i18n="groupPocket">Карман (Pocket)</div>
