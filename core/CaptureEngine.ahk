@@ -105,25 +105,19 @@ class CaptureEngine {
         return base64Str ? "data:image/jpeg;base64," base64Str : ""
     }
 
-    /**
-     * Retrieves a window's icon and encodes it to a Base64 PNG data URL.
-     * @param hwnd Window handle.
-     * @returns {String} Data URL string or empty on failure.
-     */
-    static GetWindowIconBase64(hwnd) {
+    static GetWindowHIcon(hwnd, &ownsIcon := false) {
+        ownsIcon := false
         if (!hwnd || !DllCall("IsWindow", "Ptr", hwnd, "Int"))
-            return ""
+            return 0
 
-        this.Init()
         hIcon := 0
         ; Query WM_GETICON with timeout (SMTO_ABORTIFHUNG = 0x0002, 10ms) to avoid hanging
-        DllCall("SendMessageTimeout", "Ptr", hwnd, "UInt", 0x007F, "Ptr", 2, "Ptr", 0, "UInt", 0x0002, "UInt", 10, "Ptr*", &hIcon) ; ICON_BIG2
+        DllCall("SendMessageTimeout", "Ptr", hwnd, "UInt", 0x007F, "Ptr", 2, "Ptr", 0, "UInt", 0x0002, "UInt", 10, "Ptr*", &hIcon) ; ICON_SMALL2
         if (!hIcon)
             DllCall("SendMessageTimeout", "Ptr", hwnd, "UInt", 0x007F, "Ptr", 1, "Ptr", 0, "UInt", 0x0002, "UInt", 10, "Ptr*", &hIcon) ; ICON_BIG
         if (!hIcon)
             hIcon := DllCall("GetClassLongPtr", "Ptr", hwnd, "Int", -14, "Ptr") ; GCLP_HICON
 
-        ownsIcon := false
         if (!hIcon) {
             try {
                 exePath := WinGetProcessPath("ahk_id " hwnd)
@@ -135,7 +129,43 @@ class CaptureEngine {
                 }
             }
         }
+        return hIcon
+    }
 
+    /**
+     * Creates a GDI+ Bitmap for a window's icon. Caller owns and must dispose it with GdipDisposeImage.
+     */
+    static CreateIconGpBitmap(hwnd) {
+        if (!hwnd || !DllCall("IsWindow", "Ptr", hwnd, "Int"))
+            return 0
+        if (!OsdRenderer.EnsureGdiPlus())
+            return 0
+
+        ownsIcon := false
+        hIcon := this.GetWindowHIcon(hwnd, &ownsIcon)
+        if (!hIcon)
+            return 0
+
+        pBitmapBuf := Buffer(A_PtrSize, 0)
+        DllCall("gdiplus\GdipCreateBitmapFromHICON", "Ptr", hIcon, "Ptr", pBitmapBuf)
+        pBitmap := NumGet(pBitmapBuf, 0, "Ptr")
+        if (ownsIcon)
+            DllCall("DestroyIcon", "Ptr", hIcon)
+        return pBitmap
+    }
+
+    /**
+     * Retrieves a window's icon and encodes it to a Base64 PNG data URL.
+     * @param hwnd Window handle.
+     * @returns {String} Data URL string or empty on failure.
+     */
+    static GetWindowIconBase64(hwnd) {
+        if (!hwnd || !DllCall("IsWindow", "Ptr", hwnd, "Int"))
+            return ""
+
+        this.Init()
+        ownsIcon := false
+        hIcon := this.GetWindowHIcon(hwnd, &ownsIcon)
         if (!hIcon)
             return ""
 

@@ -176,32 +176,7 @@ class CrossWorkspaceAltTab {
     }
 
     static GetHIcon(hwnd, &ownsIcon := false) {
-        ownsIcon := false
-        if (!hwnd || !DllCall("IsWindow", "Ptr", hwnd, "Int"))
-            return 0
-
-        hIcon := 0
-        ; Query WM_GETICON (ICON_BIG) with timeout (SMTO_ABORTIFHUNG = 0x0002, 10ms)
-        DllCall("SendMessageTimeout", "Ptr", hwnd, "UInt", 0x007F, "Ptr", 1, "Ptr", 0, "UInt", 0x0002, "UInt", 10, "Ptr*", &hIcon)
-        ; Query WM_GETICON (ICON_SMALL2) fallback
-        if (!hIcon)
-            DllCall("SendMessageTimeout", "Ptr", hwnd, "UInt", 0x007F, "Ptr", 2, "Ptr", 0, "UInt", 0x0002, "UInt", 10, "Ptr*", &hIcon)
-        ; Fallback to class icon (GCLP_HICON = -14)
-        if (!hIcon)
-            hIcon := DllCall("GetClassLongPtr", "Ptr", hwnd, "Int", -14, "Ptr")
-        ; Fallback to primary icon embedded in the executable binary
-        if (!hIcon) {
-            try {
-                exePath := WinGetProcessPath("ahk_id " hwnd)
-                hIconBuf := Buffer(A_PtrSize, 0)
-                if (DllCall("shell32\ExtractIconExW", "WStr", exePath, "Int", 0, "Ptr", hIconBuf, "Ptr", 0, "UInt", 1) > 0) {
-                    hIcon := NumGet(hIconBuf, 0, "Ptr")
-                    if (hIcon)
-                        ownsIcon := true
-                }
-            }
-        }
-        return hIcon
+        return CaptureEngine.GetWindowHIcon(hwnd, &ownsIcon)
     }
 
     static BuildCandidateList() {

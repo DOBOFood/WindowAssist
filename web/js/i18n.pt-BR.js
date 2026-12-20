@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "De 0% (totalmente transparente) a 100% (cor sólida)",
     "groupPocket": "Pocket",
     "pocketEnabled": "Ativar Pocket",
-    "pocketEnabled_desc": "Mostrar a barra lateral do Pocket na visão geral e ativar seus atalhos. Quando desativado, os atalhos ficam livres para outras ações."
+    "pocketEnabled_desc": "Mostrar a barra lateral do Pocket na visão geral e ativar seus atalhos. Quando desativado, os atalhos ficam livres para outras ações.",
+    "groupWheelSwitch": "Troca de área de trabalho com a roda",
+    "wheelDeferUntilRelease": "Confirmar troca ao soltar o modificador",
+    "wheelDeferUntilRelease_desc": "Enquanto segura o modificador principal, rolar pré-seleciona o destino sem piscar áreas intermediárias.",
+    "wheelShowStripHud": "Mostrar barra de ícones",
+    "wheelShowStripHud_desc": "Exibir uma barra compacta de áreas de trabalho com ícones dos apps em vez de um único dígito OSD.",
+    "wheelSkipEmpty": "Pular áreas de trabalho vazias",
+    "wheelSkipEmpty_desc": "Ignorar áreas sem janelas abertas ao rolar."
   }
 });

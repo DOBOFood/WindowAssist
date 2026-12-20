@@ -53,6 +53,7 @@ ListLines(false)
 
 ; 4. Include Functional Modules
 #Include modules/Workspaces/WorkspaceManager.ahk
+#Include modules/Workspaces/WheelSwitcher.ahk
 #Include modules/Workspaces/WindowMover.ahk
 #Include modules/Workspaces/PocketManager.ahk
 #Include modules/TitleBar/TitleBarEngine.ahk

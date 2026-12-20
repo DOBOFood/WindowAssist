@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "Da 0% (completamente trasparente) a 100% (colore pieno)",
     "groupPocket": "Tasca (Pocket)",
     "pocketEnabled": "Abilita Pocket",
-    "pocketEnabled_desc": "Mostra la barra laterale Pocket nella panoramica e abilita le scorciatoie Pocket. Se disabilitato, i tasti rapidi restano liberi per altre azioni."
+    "pocketEnabled_desc": "Mostra la barra laterale Pocket nella panoramica e abilita le scorciatoie Pocket. Se disabilitato, i tasti rapidi restano liberi per altre azioni.",
+    "groupWheelSwitch": "Cambio desktop con rotellina",
+    "wheelDeferUntilRelease": "Conferma cambio al rilascio del modificatore",
+    "wheelDeferUntilRelease_desc": "Mentre tieni premuto il modificatore principale, la rotellina seleziona il desktop senza passare dai desktop intermedi.",
+    "wheelShowStripHud": "Mostra barra con icone",
+    "wheelShowStripHud_desc": "Mostra una barra compatta dei desktop con le icone delle app al posto di una singola cifra OSD.",
+    "wheelSkipEmpty": "Salta desktop vuoti",
+    "wheelSkipEmpty_desc": "Salta i desktop senza finestre aperte durante lo scorrimento."
   }
 });

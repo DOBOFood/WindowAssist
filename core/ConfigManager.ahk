@@ -115,6 +115,11 @@ class ConfigManager {
                 ),
                 "pocket", Map(
                     "enabled", true
+                ),
+                "wheelSwitch", Map(
+                    "deferUntilRelease", true,
+                    "showStripHud", true,
+                    "skipEmpty", false
                 )
             ),
             "appearance", Map(

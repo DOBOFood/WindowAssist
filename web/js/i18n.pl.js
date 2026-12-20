@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "Od 0% (w pełni przezroczyste) do 100% (jednolity kolor)",
     "groupPocket": "Kieszeń (Pocket)",
     "pocketEnabled": "Włącz Pocket",
-    "pocketEnabled_desc": "Pokazuj panel boczny Pocket w Overview i włącz skróty Pocket. Po wyłączeniu jego skróty są wolne dla innych akcji."
+    "pocketEnabled_desc": "Pokazuj panel boczny Pocket w Overview i włącz skróty Pocket. Po wyłączeniu jego skróty są wolne dla innych akcji.",
+    "groupWheelSwitch": "Przełączanie pulpitów kółkiem",
+    "wheelDeferUntilRelease": "Zatwierdź zmianę po puszczeniu modyfikatora",
+    "wheelDeferUntilRelease_desc": "Podczas przytrzymania głównego modyfikatora kółko wybiera pulpit bez migania pośrednich pulpitów.",
+    "wheelShowStripHud": "Pokaż pasek pulpitów z ikonami",
+    "wheelShowStripHud_desc": "Wyświetlaj zwarty pasek pulpitów z ikonami aplikacji zamiast pojedynczej cyfry OSD.",
+    "wheelSkipEmpty": "Pomijaj puste pulpity",
+    "wheelSkipEmpty_desc": "Podczas przewijania przeskakuj pulpity bez otwartych okien."
   }
 });

@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "0%(완전 투명)에서 100%(단색)까지",
     "groupPocket": "포켓 (Pocket)",
     "pocketEnabled": "Pocket 사용",
-    "pocketEnabled_desc": "Overview에 Pocket 사이드바를 표시하고 Pocket 단축키를 활성화합니다. 끄면 해당 단축키를 다른 동작에 사용할 수 있습니다."
+    "pocketEnabled_desc": "Overview에 Pocket 사이드바를 표시하고 Pocket 단축키를 활성화합니다. 끄면 해당 단축키를 다른 동작에 사용할 수 있습니다.",
+    "groupWheelSwitch": "휠 작업공간 전환",
+    "wheelDeferUntilRelease": "보조 키를 뗄 때 전환 확정",
+    "wheelDeferUntilRelease_desc": "기본 보조 키를 누른 상태에서 휠을 돌리면 중간 작업공간 깜박임 없이 대상을 선택합니다.",
+    "wheelShowStripHud": "아이콘 스트립 HUD 표시",
+    "wheelShowStripHud_desc": "단일 OSD 숫자 대신 앱 아이콘이 있는 간결한 작업공간 바를 표시합니다.",
+    "wheelSkipEmpty": "빈 작업공간 건너뛰기",
+    "wheelSkipEmpty_desc": "스크롤할 때 열린 창이 없는 작업공간을 건너뜁니다."
   }
 });

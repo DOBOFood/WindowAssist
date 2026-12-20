@@ -25,10 +25,12 @@ OnTestError(err, mode) {
 #Include ..\core\Autostart.ahk
 #Include ..\core\Theme.ahk
 #Include ..\core\ConfigManager.ahk
+#Include ..\core\CaptureEngine.ahk
 #Include ..\modules\Workspaces\WindowMover.ahk
 #Include ..\modules\Workspaces\WorkspaceManager.ahk
 #Include ..\modules\Workspaces\PocketManager.ahk
 #Include ..\modules\AltTab\CrossWorkspaceAltTab.ahk
+#Include ..\modules\Workspaces\WheelSwitcher.ahk
 #Include ..\input\HotkeyManager.ahk
 
 global gRun := 0
@@ -713,6 +715,43 @@ AssertTrue("ShiftAfterDelete removes desktopState tail", !desktopStates.Has("1_3
 
 wsWindowOrder := Map()
 desktopStates := Map()
+
+; ---------------------------------------------------------- WheelSwitcher
+
+AssertTrue("wheelSwitch deferUntilRelease default true", defaults["general"]["wheelSwitch"]["deferUntilRelease"] == true)
+AssertTrue("wheelSwitch showStripHud default true", defaults["general"]["wheelSwitch"]["showStripHud"] == true)
+AssertTrue("wheelSwitch skipEmpty default false", defaults["general"]["wheelSwitch"]["skipEmpty"] == false)
+
+AssertEq("wheel step right without skipEmpty", WheelSwitcher.ComputeNextWorkspace(2, 1, 6, Map(), false), 3)
+AssertEq("wheel clamps at ws 1", WheelSwitcher.ComputeNextWorkspace(1, -1, 6, Map(), false), 1)
+AssertEq("wheel clamps at maxWs", WheelSwitcher.ComputeNextWorkspace(6, 1, 6, Map(), false), 6)
+
+occupiedWs := Map(1, true, 4, true, 6, true)
+AssertEq("wheel skipEmpty jumps forward to occupied", WheelSwitcher.ComputeNextWorkspace(1, 1, 6, occupiedWs, true), 4)
+AssertEq("wheel skipEmpty jumps to last occupied", WheelSwitcher.ComputeNextWorkspace(4, 1, 6, occupiedWs, true), 6)
+AssertEq("wheel skipEmpty stops at last occupied", WheelSwitcher.ComputeNextWorkspace(6, 1, 6, occupiedWs, true), 6)
+AssertEq("wheel skipEmpty jumps backward to occupied", WheelSwitcher.ComputeNextWorkspace(4, -1, 6, occupiedWs, true), 1)
+AssertEq("wheel skipEmpty from empty ws left finds 1", WheelSwitcher.ComputeNextWorkspace(2, -1, 6, occupiedWs, true), 1)
+AssertEq("wheel skipEmpty on all-empty monitor stays put forward", WheelSwitcher.ComputeNextWorkspace(3, 1, 6, Map(), true), 3)
+AssertEq("wheel skipEmpty on all-empty monitor stays put backward", WheelSwitcher.ComputeNextWorkspace(3, -1, 6, Map(), true), 3)
+
+OsdRenderer.EnsureGdiPlus()
+wsStyle := OsdRenderer.ResolveStyle()
+m96 := WheelSwitcher.ComputeStripMetrics(6, wsStyle, 96, 2560)
+m144 := WheelSwitcher.ComputeStripMetrics(6, wsStyle, 144, 2560)
+mNarrow := WheelSwitcher.ComputeStripMetrics(9, wsStyle, 96, 500)
+AssertTrue("strip metrics positive size", m96.w > 0 && m96.h > 0 && m96.cellW > 0 && m96.iconSize > 0)
+AssertTrue("strip metrics scale with DPI", m144.w > m96.w && m144.h > m96.h)
+AssertTrue("strip metrics fit narrow portrait monitor", mNarrow.w <= 500)
+OsdRenderer.Shutdown()
+
+for ctrlId in ["gen_ws_deferUntilRelease", "gen_ws_showStripHud", "gen_ws_skipEmpty"] {
+    AssertTrue("settings expose wheel control " ctrlId, InStr(settingsHtmlText, 'id="' ctrlId '"') > 0)
+}
+for key in ["groupWheelSwitch", "wheelDeferUntilRelease", "wheelDeferUntilRelease_desc",
+            "wheelShowStripHud", "wheelShowStripHud_desc", "wheelSkipEmpty", "wheelSkipEmpty_desc"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
 
 ; ------------------------------------------------------- AHK v1 leftovers
 

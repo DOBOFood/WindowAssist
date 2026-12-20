@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "De 0 % (totalmente transparente) a 100 % (color sólido)",
     "groupPocket": "Bolsillo (Pocket)",
     "pocketEnabled": "Activar Pocket",
-    "pocketEnabled_desc": "Mostrar la barra lateral de Pocket en la vista general y habilitar sus atajos. Al desactivarlo, los atajos quedan libres para otras acciones."
+    "pocketEnabled_desc": "Mostrar la barra lateral de Pocket en la vista general y habilitar sus atajos. Al desactivarlo, los atajos quedan libres para otras acciones.",
+    "groupWheelSwitch": "Cambio de escritorio con la rueda",
+    "wheelDeferUntilRelease": "Confirmar cambio al soltar el modificador",
+    "wheelDeferUntilRelease_desc": "Mientras mantienes el modificador principal, la rueda previsualiza el destino sin parpadear por escritorios intermedios.",
+    "wheelShowStripHud": "Mostrar barra con iconos",
+    "wheelShowStripHud_desc": "Muestra una barra compacta de escritorios con iconos de aplicaciones en lugar de un solo dígito OSD.",
+    "wheelSkipEmpty": "Omitir escritorios vacíos",
+    "wheelSkipEmpty_desc": "Saltar los escritorios sin ventanas abiertas al desplazarse con la rueda."
   }
 });

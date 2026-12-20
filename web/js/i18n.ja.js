@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "0%（完全透明）から 100%（不透明）まで",
     "groupPocket": "ポケット (Pocket)",
     "pocketEnabled": "Pocket を有効にする",
-    "pocketEnabled_desc": "Overview に Pocket サイドバーを表示し、Pocket のホットキーを有効にします。無効にするとショートカットが他の操作に解放されます。"
+    "pocketEnabled_desc": "Overview に Pocket サイドバーを表示し、Pocket のホットキーを有効にします。無効にするとショートカットが他の操作に解放されます。",
+    "groupWheelSwitch": "ホイールでのデスクトップ切替",
+    "wheelDeferUntilRelease": "修飾キーを離したときに切替",
+    "wheelDeferUntilRelease_desc": "メイン修飾キーを押している間は中間デスクトップを点滅させずに切替先を選択します。",
+    "wheelShowStripHud": "アイコン付きストリップ HUD を表示",
+    "wheelShowStripHud_desc": "単一の OSD 数字の代わりにアプリアイコン付きデスクトップ一覧バーを表示します。",
+    "wheelSkipEmpty": "空のデスクトップをスキップ",
+    "wheelSkipEmpty_desc": "スクロール時にウィンドウのないデスクトップを飛ばします。"
   }
 });

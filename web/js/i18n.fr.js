@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "De 0 % (entièrement transparent) à 100 % (couleur unie)",
     "groupPocket": "Poche (Pocket)",
     "pocketEnabled": "Activer Pocket",
-    "pocketEnabled_desc": "Afficher la barre latérale Pocket dans l’aperçu et activer ses raccourcis. Désactivé, ses raccourcis sont libérés pour d’autres actions."
+    "pocketEnabled_desc": "Afficher la barre latérale Pocket dans l’aperçu et activer ses raccourcis. Désactivé, ses raccourcis sont libérés pour d’autres actions.",
+    "groupWheelSwitch": "Changement de bureau à la molette",
+    "wheelDeferUntilRelease": "Valider le changement au relâchement",
+    "wheelDeferUntilRelease_desc": "Tant que le modificateur principal est maintenu, la molette prévisualise le bureau cible sans afficher les bureaux intermédiaires.",
+    "wheelShowStripHud": "Afficher la barre d’icônes",
+    "wheelShowStripHud_desc": "Afficher une barre compacte des bureaux avec les icônes d’applications au lieu d’un simple chiffre OSD.",
+    "wheelSkipEmpty": "Ignorer les bureaux vides",
+    "wheelSkipEmpty_desc": "Sauter les bureaux sans fenêtre ouverte lors du défilement."
   }
 });

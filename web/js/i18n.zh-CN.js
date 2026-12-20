@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "从 0%（完全透明）到 100%（纯色）",
     "groupPocket": "口袋 (Pocket)",
     "pocketEnabled": "启用 Pocket",
-    "pocketEnabled_desc": "在概览中显示 Pocket 侧边栏并启用 Pocket 快捷键。关闭后，其快捷键将释放给其他操作。"
+    "pocketEnabled_desc": "在概览中显示 Pocket 侧边栏并启用 Pocket 快捷键。关闭后，其快捷键将释放给其他操作。",
+    "groupWheelSwitch": "滚轮切换工作区",
+    "wheelDeferUntilRelease": "松开修饰键后执行切换",
+    "wheelDeferUntilRelease_desc": "按住主修饰键滚动时仅预览目标工作区，避免闪过中间桌面。",
+    "wheelShowStripHud": "显示图标条 HUD",
+    "wheelShowStripHud_desc": "使用带应用图标的紧凑工作区条代替单个 OSD 数字。",
+    "wheelSkipEmpty": "跳过空工作区",
+    "wheelSkipEmpty_desc": "滚动时跳过没有打开窗口的工作区。"
   }
 });

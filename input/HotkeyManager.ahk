@@ -28,8 +28,8 @@ class ActionCatalog {
             "workspace_move_7", () => MoveActiveWindowAndFollow(7),
             "workspace_move_8", () => MoveActiveWindowAndFollow(8),
             "workspace_move_9", () => MoveActiveWindowAndFollow(9),
-            "workspace_prev", () => (HotkeyManager.IsMovePrefixActive() ? MoveActiveWindowDeltaAndFollow(-1) : SwitchWorkspaceDelta(-1)),
-            "workspace_next", () => (HotkeyManager.IsMovePrefixActive() ? MoveActiveWindowDeltaAndFollow(1) : SwitchWorkspaceDelta(1)),
+            "workspace_prev", () => (HotkeyManager.IsMovePrefixActive() ? (WheelSwitcher.Cancel(), MoveActiveWindowDeltaAndFollow(-1)) : SwitchWorkspaceDelta(-1)),
+            "workspace_next", () => (HotkeyManager.IsMovePrefixActive() ? (WheelSwitcher.Cancel(), MoveActiveWindowDeltaAndFollow(1)) : SwitchWorkspaceDelta(1)),
             "window_close", CloseActiveWindow,
             "window_minimize", MinimizeActiveWindow,
             "window_pin", () => ToggleFloatingWindows(),
@@ -169,6 +169,7 @@ class HotkeyManager {
     static OnPrimaryModifierUp() {
         if (!this.AreMovePrefixKeysPressed())
             EndPendingMove()
+        WheelSwitcher.CommitIfPending()
         CrossWorkspaceAltTab.CommitPendingSwitch()
     }
 

@@ -335,6 +335,21 @@ function syncFormValues() {
   if (elDelay) elDelay.value = currentConfig.general.osd.hideDelayMs;
   onOsdPositionChange(currentConfig.general.osd.position, false);
 
+  const elWsDefer = document.getElementById("gen_ws_deferUntilRelease");
+  if (elWsDefer) {
+    const v = getPropertyByPath(currentConfig, "general.wheelSwitch.deferUntilRelease");
+    elWsDefer.checked = (v === undefined) ? true : !!v;
+  }
+  const elWsStrip = document.getElementById("gen_ws_showStripHud");
+  if (elWsStrip) {
+    const v = getPropertyByPath(currentConfig, "general.wheelSwitch.showStripHud");
+    elWsStrip.checked = (v === undefined) ? true : !!v;
+  }
+  const elWsSkip = document.getElementById("gen_ws_skipEmpty");
+  if (elWsSkip) {
+    elWsSkip.checked = !!getPropertyByPath(currentConfig, "general.wheelSwitch.skipEmpty");
+  }
+
   const elSafeZone = document.getElementById("gen_wm_safeZone");
   if (elSafeZone) {
     const safeZone = getPropertyByPath(currentConfig, "general.windowMover.safeZone");

@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "Von 0 % (vollständig transparent) bis 100 % (deckend)",
     "groupPocket": "Pocket (Ablage)",
     "pocketEnabled": "Pocket aktivieren",
-    "pocketEnabled_desc": "Pocket-Seitenleiste in der Übersicht anzeigen und Pocket-Hotkeys aktivieren. Wenn deaktiviert, stehen die Kürzel anderen Aktionen frei."
+    "pocketEnabled_desc": "Pocket-Seitenleiste in der Übersicht anzeigen und Pocket-Hotkeys aktivieren. Wenn deaktiviert, stehen die Kürzel anderen Aktionen frei.",
+    "groupWheelSwitch": "Arbeitsbereich-Wechsel per Mausrad",
+    "wheelDeferUntilRelease": "Wechsel erst beim Loslassen ausführen",
+    "wheelDeferUntilRelease_desc": "Während der Hauptmodifikator gehalten wird, wählt das Mausrad den Zielbereich ohne Flackern der Zwischenbereiche.",
+    "wheelShowStripHud": "Leiste mit App-Symbolen anzeigen",
+    "wheelShowStripHud_desc": "Kompakte Arbeitsbereichsleiste mit App-Symbolen statt einer einzelnen OSD-Ziffer anzeigen.",
+    "wheelSkipEmpty": "Leere Arbeitsbereiche überspringen",
+    "wheelSkipEmpty_desc": "Beim Scrollen Bereiche ohne offene Fenster überspringen."
   }
 });

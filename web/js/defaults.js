@@ -58,6 +58,11 @@ const DEFAULT_CONFIG = {
       "triggerHeightMaximized": 10,
       "visibleHeight": 40
     },
+    "wheelSwitch": {
+      "deferUntilRelease": 1,
+      "showStripHud": 1,
+      "skipEmpty": 0
+    },
     "windowMover": {
       "keyboardStep": 20,
       "safeZone": 8,

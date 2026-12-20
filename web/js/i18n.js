@@ -250,7 +250,15 @@ const I18N = {
 
     groupPocket: "Карман (Pocket)",
     pocketEnabled: "Включить карман (Pocket)",
-    pocketEnabled_desc: "Показывать боковую панель кармана в Overview и включать горячие клавиши кармана. При отключении его бинды освобождаются под другие действия."
+    pocketEnabled_desc: "Показывать боковую панель кармана в Overview и включать горячие клавиши кармана. При отключении его бинды освобождаются под другие действия.",
+
+    groupWheelSwitch: "Переключение столов колесом",
+    wheelDeferUntilRelease: "Переключать после отпускания модификатора",
+    wheelDeferUntilRelease_desc: "Пока зажат главный модификатор, прокрутка колеса выбирает стол на полоске без мелькания промежуточных столов.",
+    wheelShowStripHud: "Показывать полоску столов с иконками",
+    wheelShowStripHud_desc: "Компактная полоска рабочих столов с иконками приложений вместо одиночной цифры OSD.",
+    wheelSkipEmpty: "Пропускать пустые столы",
+    wheelSkipEmpty_desc: "При прокрутке колесом перепрыгивать через столы без открытых окон."
   },
 
   en: {
@@ -504,7 +512,15 @@ const I18N = {
 
     groupPocket: "Pocket",
     pocketEnabled: "Enable Pocket",
-    pocketEnabled_desc: "Show the Pocket sidebar in Overview and enable Pocket hotkeys. When off, its shortcuts are freed for other actions."
+    pocketEnabled_desc: "Show the Pocket sidebar in Overview and enable Pocket hotkeys. When off, its shortcuts are freed for other actions.",
+
+    groupWheelSwitch: "Wheel Workspace Switching",
+    wheelDeferUntilRelease: "Commit switch on modifier release",
+    wheelDeferUntilRelease_desc: "While holding the primary modifier, scrolling previews the target workspace without flashing intermediate desktops.",
+    wheelShowStripHud: "Show icon strip HUD",
+    wheelShowStripHud_desc: "Show a compact strip of workspaces with app icons instead of a single OSD digit.",
+    wheelSkipEmpty: "Skip empty workspaces",
+    wheelSkipEmpty_desc: "Jump over workspaces that have no open windows when scrolling."
   }
 };
 

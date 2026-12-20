@@ -224,6 +224,13 @@ Object.assign(window.I18N, {
     "overviewBgOpacity_desc": "%0 (tamamen saydam) ile %100 (düz renk) arası",
     "groupPocket": "Cep (Pocket)",
     "pocketEnabled": "Pocket'ı Etkinleştir",
-    "pocketEnabled_desc": "Genel Bakışta Pocket kenar çubuğunu göster ve Pocket kısayollarını etkinleştir. Kapalıyken kısayolları diğer eylemler için boşa çıkar."
+    "pocketEnabled_desc": "Genel Bakışta Pocket kenar çubuğunu göster ve Pocket kısayollarını etkinleştir. Kapalıyken kısayolları diğer eylemler için boşa çıkar.",
+    "groupWheelSwitch": "Tekerlek ile Çalışma Alanı Geçişi",
+    "wheelDeferUntilRelease": "Değiştirici bırakıldığında geçişi uygula",
+    "wheelDeferUntilRelease_desc": "Ana değiştirici basılıyken tekerlek, ara masaüstlerini göstermeden hedef alanı önizler.",
+    "wheelShowStripHud": "Simge şeridi HUD göster",
+    "wheelShowStripHud_desc": "Tek OSD rakamı yerine uygulama simgeli kompakt çalışma alanı şeridi göster.",
+    "wheelSkipEmpty": "Boş çalışma alanlarını atla",
+    "wheelSkipEmpty_desc": "Kaydırırken açık penceresi olmayan çalışma alanlarını atla."
   }
 });

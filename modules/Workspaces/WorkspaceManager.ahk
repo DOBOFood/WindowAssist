@@ -893,7 +893,7 @@ ActivateAndCloseOverview(targetHwnd := 0) {
         ForceActivateWindow(targetHwnd)
 }
 
-SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false) {
+SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false, suppressOsd := false) {
     global isSwitchingWorkspace, lastSwitchTime, maxWorkspacesPerMon, currentWorkspaces, wsWindows, desktopStates
     ErrorLogger.Record("switch workspace mon=" targetMon " ws=" targetWs)
     isSwitchingWorkspace := true
@@ -927,7 +927,8 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false)
         } else if (closeOverview) {
             ActivateAndCloseOverview(FindTopWindowOnWorkspace(targetMon, targetWs))
         }
-        ShowOSD(targetWs)
+        if (!suppressOsd)
+            ShowOSD(targetWs)
         PocketManager.ApplyLayerHierarchy()
         isSwitchingWorkspace := false
         if (closeOverview || !OverviewController.isOpen) {
@@ -1005,7 +1006,8 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false)
         PocketManager.ApplyLayerHierarchy()
     }
 
-    ShowOSD(targetWs)
+    if (!suppressOsd)
+        ShowOSD(targetWs)
     PocketManager.ApplyLayerHierarchy()
 
     lastSwitchTime := A_TickCount
@@ -1034,14 +1036,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false)
 }
 
 SwitchWorkspaceDelta(delta) {
-    global maxWorkspacesPerMon, currentWorkspaces
-    monIdx := GetCurrentTargetMonitor()
-    curWs  := currentWorkspaces[monIdx]
-    maxWs  := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 6
-    newWs  := curWs + delta
-    
-    if (newWs >= 1 && newWs <= maxWs)
-        SwitchWorkspace(monIdx, newWs)
+    WheelSwitcher.Step(delta)
 }
 
 IsAppGrouped(hwnd) {
