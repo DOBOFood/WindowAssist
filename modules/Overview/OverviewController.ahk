@@ -5,65 +5,140 @@ class OverviewController {
     static overlayGui := 0
     static webInstance := 0
     static currentMon := 1
+    static instances := Map() ; monIdx -> { mon, gui, hwnd, web, bounds }
 
-    static Toggle() {
-        if (this.isOpen)
-            this.Close()
-        else
-            this.Open()
+    static ResolveTargetMonitor(requestedMon, monCount) {
+        safeCount := Max(1, Integer(monCount))
+        return Min(safeCount, Max(1, Integer(requestedMon)))
     }
 
-    static Open() {
-        global maxWorkspacesPerMon, currentWorkspaces, wsWindows
-        if (this.isOpen)
-            return
+    static IsOverviewHwnd(hwnd) {
+        if (!hwnd)
+            return false
+        if (this.overlayGui && this.overlayGui.Hwnd == hwnd)
+            return true
+        for _, inst in this.instances {
+            if (inst && inst.hwnd == hwnd)
+                return true
+        }
+        return false
+    }
 
-        RadialMenu.Cancel()
-        WheelSwitcher.Cancel()
+    static NeedsBoundsUpdate(cachedBounds, newBounds) {
+        if !(cachedBounds is Object)
+            return true
+        return (cachedBounds.x != newBounds.x || cachedBounds.y != newBounds.y || cachedBounds.w != newBounds.w || cachedBounds.h != newBounds.h)
+    }
 
-        monIdx := GetCurrentTargetMonitor()
-        this.currentMon := monIdx
-
+    static _GetMonitorBounds(monIdx) {
         mL := 0, mT := 0, mR := 0, mB := 0
-        MonitorGet(monIdx, &mL, &mT, &mR, &mB)
-        w := mR - mL, h := mB - mT
+        if !MonitorGet(monIdx, &mL, &mT, &mR, &mB)
+            MonitorGet(1, &mL, &mT, &mR, &mB)
+        return { x: mL, y: mT, w: mR - mL, h: mB - mT }
+    }
 
+    static _GetOrCreateInstance(monIdx, bounds) {
+        if (this.instances.Has(monIdx)) {
+            existing := this.instances[monIdx]
+            if (existing && existing.hwnd && existing.web && DllCall("user32\IsWindow", "ptr", existing.hwnd, "int"))
+                return existing
+            if (existing && existing.hwnd) {
+                try WebViewManager.Destroy(existing.hwnd)
+                try existing.gui.Destroy()
+            }
+            this.instances.Delete(monIdx)
+        }
+
+        ovGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale")
+        ovGui.BackColor := "000000"
+
+        ; Extend DWM frame into client area to enable WebView2 background transparency
+        try {
+            ovHwnd := ovGui.Hwnd
+            margins := Buffer(16, 0)
+            NumPut('int', -1, 'int', -1, 'int', -1, 'int', -1, margins)
+            DllCall('dwmapi\DwmExtendFrameIntoClientArea', 'ptr', ovHwnd, 'ptr', margins)
+        }
+
+        ; Position the HWND on the target monitor at its exact pixel bounds BEFORE
+        ; creating WebView2 so the controller initializes directly at that monitor's DPI.
+        ovGui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+
+        inst := {
+            mon: monIdx,
+            gui: ovGui,
+            hwnd: ovGui.Hwnd,
+            web: 0,
+            bounds: { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+        }
+
+        ovGui.OnEvent("Size", (guiObj, minMax, newW, newH) => (inst.web ? WebViewManager.Resize(inst.web, newW, newH) : 0))
+
+        htmlFile := A_ScriptDir "\web\overview.html"
+        webInst := WebViewManager.Create(
+            ovGui.Hwnd,
+            htmlFile,
+            (data) => this.OnIPCMessage(data, monIdx)
+        )
+
+        if (!webInst) {
+            try ovGui.Destroy()
+            return 0
+        }
+
+        inst.web := webInst
+        this.instances[monIdx] := inst
+        return inst
+    }
+
+    static _HideInstance(inst) {
+        if (!inst || !inst.hwnd)
+            return
+        try {
+            HotIfWinActive("ahk_id " inst.hwnd)
+            Hotkey("Escape", "Off")
+            HotIfWinActive()
+        }
+        try inst.gui.Hide()
+    }
+
+    static _ShowMonitor(monIdx) {
+        safeMon := this.ResolveTargetMonitor(monIdx, MonitorGetCount())
+        bounds := this._GetMonitorBounds(safeMon)
+
+        ; Hide any other visible monitor instance so only one Overview is shown at a time
+        for m, other in this.instances {
+            if (m != safeMon)
+                this._HideInstance(other)
+        }
+
+        hadCached := this.instances.Has(safeMon)
+        inst := this._GetOrCreateInstance(safeMon, bounds)
+        if (!inst) {
+            this.isOpen := false
+            this.overlayGui := 0
+            this.webInstance := 0
+            return false
+        }
+
+        this.currentMon := safeMon
+        this.overlayGui := inst.gui
+        this.webInstance := inst.web
         this.isOpen := true
 
-        ; Initialize GUI and WebView2 control once and reuse to eliminate launch latency
-        if (!this.overlayGui || !this.webInstance) {
-            this.overlayGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale")
-            this.overlayGui.BackColor := "000000"
-
-            ; Extend DWM frame into client area to enable WebView2 background transparency
-            try {
-                ovHwnd := this.overlayGui.Hwnd
-                margins := Buffer(16, 0)
-                NumPut('int', -1, 'int', -1, 'int', -1, 'int', -1, margins)
-                DllCall('dwmapi\DwmExtendFrameIntoClientArea', 'ptr', ovHwnd, 'ptr', margins)
-            }
-
-            this.overlayGui.OnEvent("Size", (guiObj, minMax, newW, newH) => WebViewManager.Resize(this.webInstance, newW, newH))
-
-            htmlFile := A_ScriptDir "\web\overview.html"
-            this.webInstance := WebViewManager.Create(
-                this.overlayGui.Hwnd,
-                htmlFile,
-                ObjBindMethod(this, "OnIPCMessage")
-            )
-
-            if (!this.webInstance) {
-                this.isOpen := false
-                this.overlayGui.Destroy()
-                this.overlayGui := 0
-                return
+        if (hadCached) {
+            if (this.NeedsBoundsUpdate(inst.bounds, bounds)) {
+                inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+                WebViewManager.Resize(inst.web, bounds.w, bounds.h)
+                inst.bounds := { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+            } else {
+                inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
             }
         }
 
-        this.overlayGui.Show("x" mL " y" mT " w" w " h" h)
-        DllCall("user32\SetForegroundWindow", "ptr", this.overlayGui.Hwnd)
+        DllCall("user32\SetForegroundWindow", "ptr", inst.hwnd)
 
-        HotIfWinActive("ahk_id " this.overlayGui.Hwnd)
+        HotIfWinActive("ahk_id " inst.hwnd)
         Hotkey("Escape", (*) => OverviewController.Close(), "On")
         HotIfWinActive()
 
@@ -74,7 +149,26 @@ class OverviewController {
             }
         }
 
-        this.PushStateToWeb(monIdx)
+        this.PushStateToWeb(safeMon)
+        return true
+    }
+
+    static Toggle() {
+        if (this.isOpen)
+            this.Close()
+        else
+            this.Open()
+    }
+
+    static Open() {
+        if (this.isOpen)
+            return
+
+        RadialMenu.Cancel()
+        WheelSwitcher.Cancel()
+
+        monIdx := GetCurrentTargetMonitor()
+        this._ShowMonitor(monIdx)
     }
 
     static EnsureTopmost() {
@@ -87,14 +181,11 @@ class OverviewController {
         if (!this.isOpen)
             return
         this.isOpen := false
-        if (this.overlayGui) {
-            try {
-                HotIfWinActive("ahk_id " this.overlayGui.Hwnd)
-                Hotkey("Escape", "Off")
-                HotIfWinActive()
-            }
-            ; Hide window rather than destroying WebView2 to allow instantaneous reopening
-            this.overlayGui.Hide()
+        for _, inst in this.instances {
+            this._HideInstance(inst)
+        }
+        if (this.overlayGui && !this.IsOverviewHwnd(this.overlayGui.Hwnd)) {
+            try this.overlayGui.Hide()
         }
 
         for h in PocketManager.pocketWindows {
@@ -102,31 +193,42 @@ class OverviewController {
         }
     }
 
+    static Shutdown() {
+        this.Close()
+        for _, inst in this.instances {
+            if (inst && inst.hwnd) {
+                try WebViewManager.Destroy(inst.hwnd)
+                try inst.gui.Destroy()
+            }
+        }
+        this.instances := Map()
+        this.overlayGui := 0
+        this.webInstance := 0
+    }
+
     static MoveToMonitor(monIdx) {
-        if (!this.isOpen || !this.overlayGui)
+        if (!this.isOpen)
             return
-
-        this.currentMon := monIdx
-
-        mL := 0, mT := 0, mR := 0, mB := 0
-        MonitorGet(monIdx, &mL, &mT, &mR, &mB)
-        w := mR - mL, h := mB - mT
-
-        this.overlayGui.Show("x" mL " y" mT " w" w " h" h)
-        DllCall("user32\SetForegroundWindow", "ptr", this.overlayGui.Hwnd)
-
-        this.PushStateToWeb(monIdx)
+        safeMon := this.ResolveTargetMonitor(monIdx, MonitorGetCount())
+        if (safeMon == this.currentMon && this.instances.Has(safeMon)) {
+            inst := this.instances[safeMon]
+            DllCall("user32\SetForegroundWindow", "ptr", inst.hwnd)
+            this.PushStateToWeb(safeMon)
+            return
+        }
+        this._ShowMonitor(safeMon)
     }
 
     static PushStateToWeb(monIdx := 0) {
         global maxWorkspacesPerMon, currentWorkspaces, wsWindows
-        if (!this.webInstance)
-            return
-
         if (!monIdx)
             monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
 
-        this.currentMon := monIdx
+        inst := this.instances.Has(monIdx) ? this.instances[monIdx] : 0
+        targetWeb := (inst && inst.web) ? inst.web : (monIdx == this.currentMon ? this.webInstance : 0)
+        if (!targetWeb)
+            return
+
         curWs := currentWorkspaces.Has(monIdx) ? currentWorkspaces[monIdx] : 1
         totalWs := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 8
 
@@ -172,6 +274,7 @@ class OverviewController {
 
         payload := Map(
             "action", "INIT_STATE",
+            "monitorIndex", monIdx,
             "currentWs", curWs,
             "workspaces", workspacesArr,
             "pocketApps", pocketApps,
@@ -182,26 +285,29 @@ class OverviewController {
             "overview", appOverview,
             "language", appLang
         )
-        WebViewManager.Send(this.webInstance, payload)
+        WebViewManager.Send(targetWeb, payload)
     }
 
-    static OnIPCMessage(data) {
+    static OnIPCMessage(data, sourceMon := 0) {
         global currentWorkspaces, maxWorkspacesPerMon, wsWindows
         if !(data is Map) || !data.Has("action")
             return
 
         action := data["action"]
+        monIdx := (sourceMon > 0) ? sourceMon : (this.currentMon ? this.currentMon : GetCurrentTargetMonitor())
+        inst := this.instances.Has(monIdx) ? this.instances[monIdx] : 0
+        targetWeb := (inst && inst.web) ? inst.web : this.webInstance
 
         if (action == "DOM_READY") {
-            this.PushStateToWeb(this.currentMon)
+            this.PushStateToWeb(monIdx)
         }
         else if (action == "GET_PREVIEW") {
             hwnd := Integer(data["hwnd"])
             if WinExist("ahk_id " hwnd) {
                 previewB64 := ""
                 try previewB64 := CaptureEngine.CaptureWindowBase64(hwnd)
-                if (previewB64 != "") {
-                    WebViewManager.Send(this.webInstance, Map(
+                if (previewB64 != "" && targetWeb) {
+                    WebViewManager.Send(targetWeb, Map(
                         "action", "PREVIEW_RESULT",
                         "hwnd", hwnd,
                         "preview", previewB64
@@ -211,7 +317,6 @@ class OverviewController {
         }
         else if (action == "SWITCH_WORKSPACE") {
             targetWs := Integer(data["targetWs"])
-            monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
             SwitchWorkspace(monIdx, targetWs, 0, true)
         }
         else if (action == "SWITCH_TO_WINDOW") {
@@ -265,7 +370,7 @@ class OverviewController {
                 PocketManager.AddWindow(hwnd)
             }
             ; Asynchronously dispatch state to prevent UI deadlock inside IPC callback
-            SetTimer(() => this.PushStateToWeb(this.currentMon), -50)
+            SetTimer(() => this.PushStateToWeb(monIdx), -50)
         }
         else if (action == "CLOSE_WINDOW_AHK") {
             hwnd := Integer(data["hwnd"])
@@ -273,7 +378,7 @@ class OverviewController {
                 PocketManager.RemoveWindow(hwnd)
                 PostMessage(0x0010, 0, 0,, "ahk_id " hwnd) ; WM_CLOSE
             }
-            SetTimer(() => this.PushStateToWeb(this.currentMon), -100)
+            SetTimer(() => this.PushStateToWeb(monIdx), -100)
         }
         else if (action == "MAXIMIZE_WINDOW_AHK") {
             hwnd := Integer(data["hwnd"])
@@ -290,17 +395,16 @@ class OverviewController {
             hwnd := Integer(data["hwnd"])
             if WinExist("ahk_id " hwnd)
                 DllCall("ShowWindowAsync", "ptr", hwnd, "int", 6) ; SW_MINIMIZE
-            SetTimer(() => this.PushStateToWeb(this.currentMon), -100)
+            SetTimer(() => this.PushStateToWeb(monIdx), -100)
         }
         else if (action == "RESET_WINDOW_POS_AHK") {
             hwnd := Integer(data["hwnd"])
             if WinExist("ahk_id " hwnd) {
                 this.CenterWindow(hwnd)
-                this.PushStateToWeb(this.currentMon)
+                this.PushStateToWeb(monIdx)
             }
         }
         else if (action == "ADD_WORKSPACE") {
-            monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
             maxWs := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 8
             if (maxWs < 9) {
                 maxWorkspacesPerMon[monIdx] := maxWs + 1
@@ -310,7 +414,6 @@ class OverviewController {
         }
         else if (action == "DELETE_WORKSPACE") {
             wsToDelete := Integer(data["targetWs"])
-            monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
             maxWs := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 8
 
             if (maxWs <= 1)
@@ -343,7 +446,6 @@ class OverviewController {
         else if (action == "SWAP_WORKSPACES") {
             fromWs := data.Has("fromWs") ? Integer(data["fromWs"]) : 0
             toWs := data.Has("toWs") ? Integer(data["toWs"]) : 0
-            monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
             if (SwapWorkspaces(monIdx, fromWs, toWs))
                 SetTimer(() => this.PushStateToWeb(monIdx), -30)
         }

@@ -33,6 +33,7 @@ OnTestError(err, mode) {
 #Include ..\modules\Workspaces\WheelSwitcher.ahk
 #Include ..\modules\Workspaces\RadialMenu.ahk
 #Include ..\modules\Workspaces\AppRules.ahk
+#Include ..\modules\Overview\OverviewController.ahk
 #Include ..\input\HotkeyManager.ahk
 
 global gRun := 0
@@ -889,6 +890,32 @@ for key in ["groupAppRules", "appRulesDesc", "addAppRuleBtn", "pickRunningAppPla
             "appRuleMonitor", "appRuleWorkspace", "appRulesEmpty", "removeAppRuleTooltip"] {
     AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
 }
+
+; --------------------------------------------- Per-monitor Overview instances
+
+AssertEq("overview target mon clamps low", OverviewController.ResolveTargetMonitor(0, 2), 1)
+AssertEq("overview target mon clamps high", OverviewController.ResolveTargetMonitor(5, 2), 2)
+AssertEq("overview target mon keeps valid", OverviewController.ResolveTargetMonitor(2, 2), 2)
+
+OverviewController.instances := Map(
+    1, { hwnd: 1111, mon: 1, gui: 0, web: 0, bounds: { x: 0, y: 0, w: 2560, h: 1440 } },
+    2, { hwnd: 2222, mon: 2, gui: 0, web: 0, bounds: { x: 3200, y: 0, w: 1350, h: 2400 } }
+)
+AssertTrue("IsOverviewHwnd matches monitor 1 instance", OverviewController.IsOverviewHwnd(1111))
+AssertTrue("IsOverviewHwnd matches monitor 2 instance", OverviewController.IsOverviewHwnd(2222))
+AssertTrue("IsOverviewHwnd rejects unrelated hwnd", !OverviewController.IsOverviewHwnd(3333))
+AssertTrue("IsOverviewHwnd rejects zero", !OverviewController.IsOverviewHwnd(0))
+OverviewController.instances := Map()
+
+AssertTrue("NeedsBoundsUpdate false when unchanged", !OverviewController.NeedsBoundsUpdate({ x: 0, y: 0, w: 2560, h: 1440 }, { x: 0, y: 0, w: 2560, h: 1440 }))
+AssertTrue("NeedsBoundsUpdate true on pos change", OverviewController.NeedsBoundsUpdate({ x: 0, y: 0, w: 2560, h: 1440 }, { x: 100, y: 0, w: 2560, h: 1440 }))
+AssertTrue("NeedsBoundsUpdate true on size change", OverviewController.NeedsBoundsUpdate({ x: 3200, y: 0, w: 1350, h: 2400 }, { x: 3200, y: 0, w: 1920, h: 1080 }))
+
+AssertTrue("overview HTML stores width per monitor", InStr(overviewHtmlText, "overview_container_width_mon_") > 0)
+pocketCode := FileRead(A_ScriptDir "\..\modules\Workspaces\PocketManager.ahk", "UTF-8")
+peekerCode := FileRead(A_ScriptDir "\..\modules\Peeker\LayerPeeker.ahk", "UTF-8")
+AssertTrue("PocketManager uses IsOverviewHwnd", InStr(pocketCode, "OverviewController.IsOverviewHwnd") > 0)
+AssertTrue("LayerPeeker uses IsOverviewHwnd", InStr(peekerCode, "OverviewController.IsOverviewHwnd") > 0)
 
 ; ------------------------------------------------------- AHK v1 leftovers
 

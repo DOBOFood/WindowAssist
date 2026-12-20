@@ -368,7 +368,7 @@ class LayerPeeker {
             if (CrossWorkspaceAltTab.guiObj && hwnd == CrossWorkspaceAltTab.guiObj.Hwnd)
                 return true
 
-            if (OverviewController.overlayGui && hwnd == OverviewController.overlayGui.Hwnd)
+            if (OverviewController.IsOverviewHwnd(hwnd))
                 return true
 
             return false

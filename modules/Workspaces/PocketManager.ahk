@@ -419,7 +419,7 @@ class PocketManager {
             if this.IsInPocket(hwnd) || this.IsBorderHwnd(hwnd)
                 continue
 
-            if (OverviewController.isOpen && OverviewController.overlayGui && hwnd == OverviewController.overlayGui.Hwnd)
+            if (OverviewController.isOpen && OverviewController.IsOverviewHwnd(hwnd))
                 continue
 
             try {

@@ -60,6 +60,7 @@
   <script src="js/i18n.tr.js"></script>
   <script>
     let currentLang = 'en';
+    let currentMonitorIndex = 0;
 
     function t(key, params) {
       if (!key) return '';
@@ -164,6 +165,13 @@
         if (!data || !data.action) return;
 
         if (data.action === 'INIT_STATE') {
+          if (data.monitorIndex) {
+            const nextMon = Number(data.monitorIndex);
+            if (nextMon !== currentMonitorIndex) {
+              currentMonitorIndex = nextMon;
+              loadSavedWidth();
+            }
+          }
           if (data.language) {
             currentLang = data.language;
             applyTranslations();
@@ -968,10 +976,17 @@
     let startX = 0;
     let startWidth = 0;
 
+    function getWidthStorageKey() {
+      return `overview_container_width_mon_${currentMonitorIndex || 1}`;
+    }
+
     function loadSavedWidth() {
-      const saved = localStorage.getItem('overview_container_width');
-      if (saved && container) {
+      if (!container || !currentMonitorIndex) return;
+      const saved = localStorage.getItem(getWidthStorageKey());
+      if (saved) {
         container.style.width = `${saved}px`;
+      } else {
+        container.style.width = '';
       }
     }
 
@@ -1000,7 +1015,7 @@
         if (isResizing) {
           isResizing = false;
           handle.classList.remove('active');
-          localStorage.setItem('overview_container_width', container.offsetWidth);
+          localStorage.setItem(getWidthStorageKey(), container.offsetWidth);
         }
       });
     }

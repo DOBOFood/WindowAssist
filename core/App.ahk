@@ -47,7 +47,7 @@ class App {
         DllCall("winmm\timeEndPeriod", "uint", 1)
         ReleaseCursorClip()
         
-        OverviewController.Close()
+        OverviewController.Shutdown()
         RadialMenu.Shutdown()
         WheelSwitcher.Shutdown()
         CaptureEngine.Shutdown()
