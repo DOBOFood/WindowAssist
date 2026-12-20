@@ -659,6 +659,61 @@ for key in ["groupPocket", "pocketEnabled", "pocketEnabled_desc"] {
     AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
 }
 
+; ------------------------------------------ WorkspaceOrder & SwapWorkspaces
+
+wsWindowOrder := Map()
+orderWins := Map(
+    10, { mon: 1, ws: 1, isOffscreen: false },
+    20, { mon: 1, ws: 1, isOffscreen: false },
+    30, { mon: 1, ws: 1, isOffscreen: false },
+    40, { mon: 1, ws: 2, isOffscreen: false }
+)
+wsWindowOrder["1_1"] := [999, 30, 40, 10]
+ordered := WorkspaceOrder.GetOrderedHwnds(1, 1, orderWins, (h) => (h != 999), (h) => false)
+AssertEq("GetOrderedHwnds keeps order, prunes stale/foreign, appends new", JSON.Dump(ordered), "[30, 10, 20]")
+AssertEq("GetOrderedHwnds cleans wsWindowOrder in place", JSON.Dump(wsWindowOrder["1_1"]), "[30, 10, 20]")
+
+wsWindowOrder["1_1"] := [10, 20, 30, 40]
+WorkspaceOrder.ReorderMove(1, 1, [10], 40)
+AssertEq("ReorderMove inserts before target hwnd", JSON.Dump(wsWindowOrder["1_1"]), "[20, 30, 10, 40]")
+WorkspaceOrder.ReorderMove(1, 1, [20, 10], 0)
+AssertEq("ReorderMove multi appends to end when beforeHwnd=0", JSON.Dump(wsWindowOrder["1_1"]), "[30, 40, 20, 10]")
+WorkspaceOrder.ReorderMove(1, 1, [30], 30)
+AssertEq("ReorderMove dropping on self keeps item without duplicate", JSON.Dump(wsWindowOrder["1_1"]), "[30, 40, 20, 10]")
+
+; SwapWorkspacesData
+wsWindowOrder := Map("1_1", [10, 20], "1_2", [30])
+swapWins := Map(
+    10, { mon: 1, ws: 1, isOffscreen: false },
+    20, { mon: 1, ws: 1, isOffscreen: false },
+    30, { mon: 1, ws: 2, isOffscreen: true }
+)
+swapCur := [1, 1, 1, 1]
+swapStates := Map("1_1", true, "1_2", false)
+AssertTrue("SwapWorkspacesData rejects same ws", !WorkspaceOrder.SwapWorkspacesData(1, 1, 1, swapWins, swapCur, swapStates))
+AssertTrue("SwapWorkspacesData succeeds for distinct ws", WorkspaceOrder.SwapWorkspacesData(1, 1, 2, swapWins, swapCur, swapStates))
+AssertEq("Swap moves win 10 to ws 2", swapWins[10].ws, 2)
+AssertEq("Swap moves win 20 to ws 2", swapWins[20].ws, 2)
+AssertEq("Swap moves win 30 to ws 1", swapWins[30].ws, 1)
+AssertEq("Swap moves order 1_2", JSON.Dump(wsWindowOrder["1_2"]), "[10, 20]")
+AssertEq("Swap moves order 1_1", JSON.Dump(wsWindowOrder["1_1"]), "[30]")
+AssertTrue("Swap moves desktopState 1_2", swapStates["1_2"] == true)
+AssertTrue("Swap moves desktopState 1_1", swapStates["1_1"] == false)
+AssertEq("Swap follows active workspace to avoid flicker", swapCur[1], 2)
+
+; ShiftAfterDelete
+wsWindowOrder := Map("1_1", [10], "1_2", [20], "1_3", [30])
+desktopStates := Map("1_1", false, "1_2", true, "1_3", true)
+WorkspaceOrder.ShiftAfterDelete(1, 2, 3)
+AssertEq("ShiftAfterDelete merges deleted ws into fallback", JSON.Dump(wsWindowOrder["1_1"]), "[10, 20]")
+AssertEq("ShiftAfterDelete shifts ws 3 down to ws 2", JSON.Dump(wsWindowOrder["1_2"]), "[30]")
+AssertTrue("ShiftAfterDelete deletes old tail order key", !wsWindowOrder.Has("1_3"))
+AssertTrue("ShiftAfterDelete shifts desktopState 3 to 2", desktopStates["1_2"] == true)
+AssertTrue("ShiftAfterDelete removes desktopState tail", !desktopStates.Has("1_3"))
+
+wsWindowOrder := Map()
+desktopStates := Map()
+
 ; ------------------------------------------------------- AHK v1 leftovers
 
 ; AHK v1 built-ins that no longer exist in v2. They only produce a VarUnset

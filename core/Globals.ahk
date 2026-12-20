@@ -22,6 +22,7 @@ global Rules := {
 global maxWorkspacesPerMon  := [8, 4, 4, 4]
 global currentWorkspaces    := [1, 1, 1, 1]
 global wsWindows            := Map()
+global wsWindowOrder        := Map()
 global desktopStates        := Map()
 global isSwitchingWorkspace := false
 global lastSwitchTime       := 0

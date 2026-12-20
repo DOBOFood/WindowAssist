@@ -132,25 +132,24 @@ class OverviewController {
             wsNum := A_Index
             appCards := []
 
-            for hwnd, info in wsWindows {
-                if (info.mon == monIdx && info.ws == wsNum && WinExist("ahk_id " hwnd)) {
-                    title := WinGetTitle("ahk_id " hwnd)
-                    if (title == "")
-                        title := WinGetProcessName("ahk_id " hwnd)
+            for hwnd in WorkspaceOrder.GetOrderedHwnds(monIdx, wsNum, wsWindows) {
+                info := wsWindows[hwnd]
+                title := WinGetTitle("ahk_id " hwnd)
+                if (title == "")
+                    title := WinGetProcessName("ahk_id " hwnd)
 
-                    iconB64 := ""
-                    try iconB64 := CaptureEngine.GetWindowIconBase64(hwnd)
+                iconB64 := ""
+                try iconB64 := CaptureEngine.GetWindowIconBase64(hwnd)
 
-                    isFloating := (info.HasProp("isFloating") && info.isFloating)
+                isFloating := (info.HasProp("isFloating") && info.isFloating)
 
-                    appCards.Push(Map(
-                        "hwnd", hwnd,
-                        "title", title,
-                        "icon", iconB64,
-                        "hasPreview", false,
-                        "isFloating", isFloating
-                    ))
-                }
+                appCards.Push(Map(
+                    "hwnd", hwnd,
+                    "title", title,
+                    "icon", iconB64,
+                    "hasPreview", false,
+                    "isFloating", isFloating
+                ))
             }
 
             workspacesArr.Push(Map(
@@ -328,13 +327,22 @@ class OverviewController {
                 }
             }
 
+            WorkspaceOrder.ShiftAfterDelete(monIdx, wsToDelete, maxWs)
             maxWorkspacesPerMon[monIdx] := maxWs - 1
             ConfigManager.Set("workspaces.maxWorkspacesPerMonitor", maxWorkspacesPerMon)
             
             if (currentWorkspaces[monIdx] >= wsToDelete && currentWorkspaces[monIdx] > 1)
                 currentWorkspaces[monIdx] -= 1
 
+            SetTimer(SaveState, -200)
             this.PushStateToWeb(monIdx)
+        }
+        else if (action == "SWAP_WORKSPACES") {
+            fromWs := data.Has("fromWs") ? Integer(data["fromWs"]) : 0
+            toWs := data.Has("toWs") ? Integer(data["toWs"]) : 0
+            monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
+            if (SwapWorkspaces(monIdx, fromWs, toWs))
+                SetTimer(() => this.PushStateToWeb(monIdx), -30)
         }
         else if (action == "OPEN_SETTINGS") {
             this.Close()
@@ -345,6 +353,7 @@ class OverviewController {
         }
         else if (action == "MOVE_WINDOW") {
             targetWs := Integer(data["targetWs"])
+            beforeHwnd := data.Has("beforeHwnd") ? Integer(data["beforeHwnd"]) : 0
             hwndsToMove := []
 
             if data.Has("hwnds") {
@@ -391,8 +400,11 @@ class OverviewController {
                 }
             }
 
-            if (monToUpdate)
+            if (monToUpdate) {
+                WorkspaceOrder.ReorderMove(monToUpdate, targetWs, hwndsToMove, beforeHwnd)
+                SetTimer(SaveState, -200)
                 SetTimer(() => this.PushStateToWeb(monToUpdate), -50)
+            }
         }
     }
 

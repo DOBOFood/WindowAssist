@@ -4,6 +4,244 @@ class WorkspaceManager {
     static dummy() => true
 }
 
+class WorkspaceOrder {
+    static Key(mon, ws) {
+        return mon "_" ws
+    }
+
+    static GetOrderedHwnds(mon, ws, wsWindowsMap, isAliveFn := "", isPocketFn := "") {
+        global wsWindowOrder
+        if (!isAliveFn)
+            isAliveFn := (h) => WinExist("ahk_id " h)
+        if (!isPocketFn)
+            isPocketFn := (h) => PocketManager.IsInPocket(h)
+
+        key := this.Key(mon, ws)
+        result := []
+        seen := Map()
+
+        if (wsWindowOrder.Has(key) && wsWindowOrder[key] is Array) {
+            for h in wsWindowOrder[key] {
+                if (seen.Has(h))
+                    continue
+                if (!wsWindowsMap.Has(h) || isPocketFn(h) || !isAliveFn(h))
+                    continue
+                info := wsWindowsMap[h]
+                if (info.mon == mon && info.ws == ws) {
+                    seen[h] := true
+                    result.Push(h)
+                }
+            }
+        }
+
+        for h, info in wsWindowsMap {
+            if (seen.Has(h))
+                continue
+            if (info.mon == mon && info.ws == ws && !isPocketFn(h) && isAliveFn(h)) {
+                seen[h] := true
+                result.Push(h)
+            }
+        }
+
+        wsWindowOrder[key] := result.Clone()
+        return result
+    }
+
+    static ReorderMove(mon, targetWs, hwndsToMove, beforeHwnd := 0) {
+        global wsWindowOrder
+        moveArr := []
+        moveSet := Map()
+        for h in hwndsToMove {
+            hi := Integer(h)
+            if (hi > 0 && !moveSet.Has(hi)) {
+                moveSet[hi] := true
+                moveArr.Push(hi)
+            }
+        }
+        if (moveArr.Length == 0)
+            return
+
+        targetKey := this.Key(mon, targetWs)
+        resolvedBefore := Integer(beforeHwnd)
+        if (resolvedBefore > 0 && moveSet.Has(resolvedBefore) && wsWindowOrder.Has(targetKey)) {
+            curList := wsWindowOrder[targetKey]
+            foundSelf := false
+            nextAnchor := 0
+            for item in curList {
+                if (item == resolvedBefore) {
+                    foundSelf := true
+                    continue
+                }
+                if (foundSelf && !moveSet.Has(item)) {
+                    nextAnchor := item
+                    break
+                }
+            }
+            resolvedBefore := nextAnchor
+        }
+
+        for k, list in wsWindowOrder {
+            if !(list is Array)
+                continue
+            filtered := []
+            for item in list {
+                if (!moveSet.Has(item))
+                    filtered.Push(item)
+            }
+            wsWindowOrder[k] := filtered
+        }
+
+        targetList := wsWindowOrder.Has(targetKey) ? wsWindowOrder[targetKey] : []
+        insertIdx := 0
+        if (resolvedBefore > 0) {
+            for idx, item in targetList {
+                if (item == resolvedBefore) {
+                    insertIdx := idx
+                    break
+                }
+            }
+        }
+
+        if (insertIdx > 0) {
+            newList := []
+            for idx, item in targetList {
+                if (idx == insertIdx) {
+                    for m in moveArr
+                        newList.Push(m)
+                }
+                newList.Push(item)
+            }
+            wsWindowOrder[targetKey] := newList
+        } else {
+            for m in moveArr
+                targetList.Push(m)
+            wsWindowOrder[targetKey] := targetList
+        }
+    }
+
+    static RemoveHwnd(hwnd) {
+        global wsWindowOrder
+        for k, list in wsWindowOrder {
+            if !(list is Array)
+                continue
+            idx := 1
+            while (idx <= list.Length) {
+                if (list[idx] == hwnd)
+                    list.RemoveAt(idx)
+                else
+                    idx++
+            }
+        }
+    }
+
+    static SwapWorkspacesData(mon, wsA, wsB, wsWindowsMap, curWsArr, desktopStatesMap, onWinMovedFn := "") {
+        global wsWindowOrder
+        wsA := Integer(wsA)
+        wsB := Integer(wsB)
+        if (wsA < 1 || wsB < 1 || wsA == wsB)
+            return false
+
+        for hwnd, info in wsWindowsMap {
+            if (info.mon == mon && info.ws != 0) {
+                if (info.ws == wsA) {
+                    info.ws := wsB
+                    if (onWinMovedFn)
+                        onWinMovedFn(hwnd, info)
+                } else if (info.ws == wsB) {
+                    info.ws := wsA
+                    if (onWinMovedFn)
+                        onWinMovedFn(hwnd, info)
+                }
+            }
+        }
+
+        keyA := this.Key(mon, wsA)
+        keyB := this.Key(mon, wsB)
+        hasOrdA := wsWindowOrder.Has(keyA)
+        hasOrdB := wsWindowOrder.Has(keyB)
+        ordA := hasOrdA ? wsWindowOrder[keyA] : 0
+        ordB := hasOrdB ? wsWindowOrder[keyB] : 0
+        if (hasOrdB)
+            wsWindowOrder[keyA] := ordB
+        else if (wsWindowOrder.Has(keyA))
+            wsWindowOrder.Delete(keyA)
+        if (hasOrdA)
+            wsWindowOrder[keyB] := ordA
+        else if (wsWindowOrder.Has(keyB))
+            wsWindowOrder.Delete(keyB)
+
+        hasStA := desktopStatesMap.Has(keyA)
+        hasStB := desktopStatesMap.Has(keyB)
+        stA := hasStA ? desktopStatesMap[keyA] : 0
+        stB := hasStB ? desktopStatesMap[keyB] : 0
+        if (hasStB)
+            desktopStatesMap[keyA] := stB
+        else if (desktopStatesMap.Has(keyA))
+            desktopStatesMap.Delete(keyA)
+        if (hasStA)
+            desktopStatesMap[keyB] := stA
+        else if (desktopStatesMap.Has(keyB))
+            desktopStatesMap.Delete(keyB)
+
+        if (curWsArr.Has(mon)) {
+            if (curWsArr[mon] == wsA)
+                curWsArr[mon] := wsB
+            else if (curWsArr[mon] == wsB)
+                curWsArr[mon] := wsA
+        }
+
+        return true
+    }
+
+    static ShiftAfterDelete(mon, deletedWs, maxWsBefore) {
+        global wsWindowOrder, desktopStates
+        fallbackWs := (deletedWs > 1) ? (deletedWs - 1) : 1
+        delKey := this.Key(mon, deletedWs)
+        fbKey := this.Key(mon, fallbackWs)
+
+        if (deletedWs != fallbackWs && wsWindowOrder.Has(delKey)) {
+            fbList := wsWindowOrder.Has(fbKey) ? wsWindowOrder[fbKey] : []
+            for h in wsWindowOrder[delKey]
+                fbList.Push(h)
+            wsWindowOrder[fbKey] := fbList
+        }
+        if (wsWindowOrder.Has(delKey))
+            wsWindowOrder.Delete(delKey)
+        if (desktopStates.Has(delKey))
+            desktopStates.Delete(delKey)
+
+        ws := deletedWs + 1
+        while (ws <= maxWsBefore) {
+            fromKey := this.Key(mon, ws)
+            toKey := this.Key(mon, ws - 1)
+            if (wsWindowOrder.Has(fromKey)) {
+                wsWindowOrder[toKey] := wsWindowOrder[fromKey]
+                wsWindowOrder.Delete(fromKey)
+            } else if (wsWindowOrder.Has(toKey)) {
+                wsWindowOrder.Delete(toKey)
+            }
+            if (desktopStates.Has(fromKey)) {
+                desktopStates[toKey] := desktopStates[fromKey]
+                desktopStates.Delete(fromKey)
+            } else if (desktopStates.Has(toKey)) {
+                desktopStates.Delete(toKey)
+            }
+            ws++
+        }
+    }
+}
+
+SwapWorkspaces(monIdx, wsA, wsB) {
+    global wsWindows, currentWorkspaces, desktopStates, maxWorkspacesPerMon
+    maxWs := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 8
+    if (wsA < 1 || wsA > maxWs || wsB < 1 || wsB > maxWs || wsA == wsB)
+        return false
+    ok := WorkspaceOrder.SwapWorkspacesData(monIdx, wsA, wsB, wsWindows, currentWorkspaces, desktopStates, (h, info) => SaveWindowProps(h, info))
+    if (ok)
+        SetTimer(SaveState, -200)
+    return ok
+}
+
 InitExistingWindows() {
     global wsWindows
     for hwnd in WinGetList() {
@@ -142,6 +380,7 @@ UnregisterWindow(hwnd) {
     }
 
     CrossWorkspaceAltTab.RemoveWindow(hwnd)
+    WorkspaceOrder.RemoveHwnd(hwnd)
     
     RemoveWindowProps(hwnd)
     if wsWindows.Has(hwnd)
@@ -1429,6 +1668,20 @@ SaveState() {
     for k, v in desktopStates
         dsMap[k] := (v ? 1 : 0)
 
+    winOrderPos := Map()
+    for hwnd, info in wsWindows {
+        if (info.ws == 0 || PocketManager.IsInPocket(hwnd))
+            continue
+        key := WorkspaceOrder.Key(info.mon, info.ws)
+        if (!winOrderPos.Has(key)) {
+            ordered := WorkspaceOrder.GetOrderedHwnds(info.mon, info.ws, wsWindows)
+            posMap := Map()
+            for idx, oh in ordered
+                posMap[oh] := idx
+            winOrderPos[key] := posMap
+        }
+    }
+
     winList := []
     for hwnd, info in wsWindows {
         if !WinExist("ahk_id " hwnd)
@@ -1443,10 +1696,16 @@ SaveState() {
         wTitle := ""
         try wTitle := WinGetTitle("ahk_id " hwnd)
 
+        ordIdx := 0
+        key := WorkspaceOrder.Key(info.mon, info.ws)
+        if (winOrderPos.Has(key) && winOrderPos[key].Has(hwnd))
+            ordIdx := winOrderPos[key][hwnd]
+
         winList.Push(Map(
             "hwnd", hwnd,
             "mon", info.mon,
             "ws", info.ws,
+            "order", ordIdx,
             "isOffscreen", (info.isOffscreen ? 1 : 0),
             "x", Round(info.x),
             "y", Round(info.y),
@@ -1477,7 +1736,7 @@ SaveState() {
 }
 
 LoadState() {
-    global currentWorkspaces, desktopStates, wsWindows
+    global currentWorkspaces, desktopStates, wsWindows, wsWindowOrder
 
     statePath := A_ScriptDir "\state.json"
     if !FileExist(statePath)
@@ -1510,11 +1769,14 @@ LoadState() {
         
         usedHwnds := Map()
         unmatchedSaved := []
+        restoredOrderItems := Map() ; key -> Array<{hwnd, order, seq}>
+        seqCounter := 0
 
         for item in savedList {
             if !(item is Map)
                 continue
             sHwnd := item.Has("hwnd") ? Integer(item["hwnd"]) : 0
+            sOrd := item.Has("order") ? Integer(item["order"]) : 0
             if (sHwnd && WinExist("ahk_id " sHwnd) && IsManagedWindow(sHwnd)) {
                 usedHwnds[sHwnd] := true
                 info := {
@@ -1530,6 +1792,13 @@ LoadState() {
                 wsWindows[sHwnd] := info
                 SaveWindowProps(sHwnd, info)
                 GetOrInitTitleBarInfo(sHwnd)
+                if (info.ws > 0) {
+                    seqCounter++
+                    key := WorkspaceOrder.Key(info.mon, info.ws)
+                    if (!restoredOrderItems.Has(key))
+                        restoredOrderItems[key] := []
+                    restoredOrderItems[key].Push({ hwnd: sHwnd, order: (sOrd > 0 ? sOrd : 999999 + seqCounter), seq: seqCounter })
+                }
             } else {
                 unmatchedSaved.Push(item)
             }
@@ -1563,6 +1832,7 @@ LoadState() {
                     item := unmatchedSaved[matchedIdx]
                     unmatchedSaved.RemoveAt(matchedIdx)
                     usedHwnds[curHwnd] := true
+                    sOrd := item.Has("order") ? Integer(item["order"]) : 0
 
                     info := {
                         mon: Integer(item.Has("mon") ? item["mon"] : 1),
@@ -1577,8 +1847,35 @@ LoadState() {
                     wsWindows[curHwnd] := info
                     SaveWindowProps(curHwnd, info)
                     GetOrInitTitleBarInfo(curHwnd)
+                    if (info.ws > 0) {
+                        seqCounter++
+                        key := WorkspaceOrder.Key(info.mon, info.ws)
+                        if (!restoredOrderItems.Has(key))
+                            restoredOrderItems[key] := []
+                        restoredOrderItems[key].Push({ hwnd: curHwnd, order: (sOrd > 0 ? sOrd : 999999 + seqCounter), seq: seqCounter })
+                    }
                 }
             }
+        }
+
+        wsWindowOrder := Map()
+        for key, items in restoredOrderItems {
+            ; Insertion sort by (order, seq)
+            i := 2
+            while (i <= items.Length) {
+                cur := items[i]
+                j := i - 1
+                while (j >= 1 && (items[j].order > cur.order || (items[j].order == cur.order && items[j].seq > cur.seq))) {
+                    items[j + 1] := items[j]
+                    j--
+                }
+                items[j + 1] := cur
+                i++
+            }
+            hwndArr := []
+            for it in items
+                hwndArr.Push(it.hwnd)
+            wsWindowOrder[key] := hwndArr
         }
     }
     return true

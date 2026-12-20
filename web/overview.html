@@ -91,6 +91,18 @@
     let currentPocketData = [];
     let dragGhostEl = null;
     let activeDragHwnds = [];
+    let activeDragType = null; // 'window' | 'workspace' | null
+    let activeDragWsId = 0;
+    let dropBeforeHwnd = 0;
+
+    function clearDragIndicators() {
+      document.querySelectorAll('.drop-before, .drop-after').forEach(el => {
+        el.classList.remove('drop-before', 'drop-after');
+      });
+      document.querySelectorAll('.drag-over-col').forEach(el => el.classList.remove('drag-over-col'));
+      document.querySelectorAll('.drag-over-swap').forEach(el => el.classList.remove('drag-over-swap'));
+      document.querySelectorAll('.dragging-ws').forEach(el => el.classList.remove('dragging-ws'));
+    }
 
     let pocketHoverTimer = null;
     let hoveredPocketHwnd = null;
@@ -226,6 +238,7 @@
       pocketSection.dataset.dragInit = 'true';
 
       const handlePocketDragOver = (e) => {
+        if (activeDragType === 'workspace') return;
         e.preventDefault();
         pocketSection.classList.add('drag-over-pocket');
       };
@@ -237,6 +250,7 @@
       };
 
       const handlePocketDrop = (e) => {
+        if (activeDragType === 'workspace') return;
         e.preventDefault();
         pocketSection.classList.remove('drag-over-pocket');
 
@@ -328,6 +342,8 @@
           closeContextMenu();
           hidePocketPreview();
           isDraggingWindow = true;
+          activeDragType = 'window';
+          dropBeforeHwnd = 0;
 
           if (!selectedHwnds.has(app.hwnd)) {
             clearSelection();
@@ -349,7 +365,10 @@
 
         item.addEventListener('dragend', () => {
           isDraggingWindow = false;
+          activeDragType = null;
           activeDragHwnds = [];
+          dropBeforeHwnd = 0;
+          clearDragIndicators();
           document.querySelectorAll('.pocket-app-item.dragging').forEach(el => el.classList.remove('dragging'));
           document.querySelectorAll('.app-item.dragging').forEach(el => el.classList.remove('dragging'));
           if (dragGhostEl) {
@@ -525,6 +544,24 @@
         const card = document.createElement('div');
         card.className = `workspace-card ${ws.id === currentWs ? 'current' : ''}`;
         card.setAttribute('data-ws-id', ws.id);
+        card.draggable = true;
+
+        card.addEventListener('dragstart', (e) => {
+          closeContextMenu();
+          activeDragType = 'workspace';
+          activeDragWsId = ws.id;
+          activeDragHwnds = [];
+          dropBeforeHwnd = 0;
+          card.classList.add('dragging-ws');
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-wa-workspace', String(ws.id));
+        });
+
+        card.addEventListener('dragend', () => {
+          activeDragType = null;
+          activeDragWsId = 0;
+          clearDragIndicators();
+        });
 
         const num = document.createElement('div');
         num.className = 'ws-number';
@@ -554,19 +591,7 @@
           sendToAhk({ action: 'DELETE_WORKSPACE', targetWs: ws.id });
         });
 
-        const handleDragOver = (e) => {
-          e.preventDefault();
-          col.classList.add('drag-over-col');
-        };
-        const handleDragLeave = (e) => {
-          if (!col.contains(e.relatedTarget)) {
-            col.classList.remove('drag-over-col');
-          }
-        };
-        const handleDrop = (e) => {
-          e.preventDefault();
-          col.classList.remove('drag-over-col');
-
+        const getDraggedHwnds = (e) => {
           let hwnds = (activeDragHwnds && activeDragHwnds.length) ? [...activeDragHwnds] : [];
           if (!hwnds.length) {
             const rawHwnds = e.dataTransfer.getData('application/json');
@@ -581,16 +606,50 @@
               if (!isNaN(h)) hwnds = [h];
             }
           }
+          return hwnds;
+        };
 
-          if (hwnds && hwnds.length) {
-            hwnds.forEach(h => {
-              if (currentPocketData.some(p => p.hwnd === h)) {
-                sendToAhk({ action: 'REMOVE_FROM_POCKET', hwnd: h });
-              }
-            });
-            sendToAhk({ action: 'MOVE_WINDOW', hwnds: hwnds, hwnd: hwnds[0], targetWs: ws.id });
-            clearSelection();
+        const dispatchWindowMoveDrop = (hwnds, targetWsId, beforeHwndId) => {
+          if (!hwnds || !hwnds.length) return;
+          hwnds.forEach(h => {
+            if (currentPocketData.some(p => p.hwnd === h)) {
+              sendToAhk({ action: 'REMOVE_FROM_POCKET', hwnd: h });
+            }
+          });
+          sendToAhk({ action: 'MOVE_WINDOW', hwnds: hwnds, hwnd: hwnds[0], targetWs: targetWsId, beforeHwnd: beforeHwndId || 0 });
+          clearSelection();
+        };
+
+        const handleDragOver = (e) => {
+          if (activeDragType === 'workspace') {
+            if (activeDragWsId && activeDragWsId !== ws.id) {
+              e.preventDefault();
+              card.classList.add('drag-over-swap');
+            }
+            return;
           }
+          e.preventDefault();
+          col.classList.add('drag-over-col');
+        };
+        const handleDragLeave = (e) => {
+          if (!col.contains(e.relatedTarget)) {
+            col.classList.remove('drag-over-col');
+            card.classList.remove('drag-over-swap');
+          }
+        };
+        const handleDrop = (e) => {
+          e.preventDefault();
+          clearDragIndicators();
+
+          if (activeDragType === 'workspace') {
+            const fromWs = activeDragWsId || parseInt(e.dataTransfer.getData('application/x-wa-workspace'), 10);
+            if (fromWs && fromWs !== ws.id) {
+              sendToAhk({ action: 'SWAP_WORKSPACES', fromWs: fromWs, toWs: ws.id });
+            }
+            return;
+          }
+
+          dispatchWindowMoveDrop(getDraggedHwnds(e), ws.id, 0);
         };
 
         col.addEventListener('dragover', handleDragOver);
@@ -608,9 +667,10 @@
         appList.addEventListener('drop', handleDrop);
 
         if (ws.apps && Array.isArray(ws.apps)) {
-          ws.apps.forEach((app) => {
+          ws.apps.forEach((app, appIdx) => {
             const appItem = document.createElement('div');
             appItem.className = `app-item ${selectedHwnds.has(app.hwnd) ? 'selected' : ''}`;
+            appItem.setAttribute('data-hwnd', app.hwnd);
             appItem.draggable = true;
             appItem.title = app.title;
 
@@ -668,9 +728,50 @@
               }
             });
 
+            appItem.addEventListener('dragover', (e) => {
+              if (activeDragType !== 'window') return;
+              e.preventDefault();
+              e.stopPropagation();
+              document.querySelectorAll('.drop-before, .drop-after').forEach(el => {
+                el.classList.remove('drop-before', 'drop-after');
+              });
+              col.classList.add('drag-over-col');
+
+              const rect = appItem.getBoundingClientRect();
+              const isCompact = document.documentElement.getAttribute('data-design') === 'compact';
+              const isBefore = isCompact
+                ? (e.clientY < rect.top + rect.height / 2)
+                : (e.clientX < rect.left + rect.width / 2);
+
+              appItem.classList.add(isBefore ? 'drop-before' : 'drop-after');
+              if (isBefore) {
+                dropBeforeHwnd = app.hwnd;
+              } else {
+                let nextAnchor = 0;
+                for (let k = appIdx + 1; k < ws.apps.length; k++) {
+                  if (!activeDragHwnds.includes(ws.apps[k].hwnd)) {
+                    nextAnchor = ws.apps[k].hwnd;
+                    break;
+                  }
+                }
+                dropBeforeHwnd = nextAnchor;
+              }
+            });
+
+            appItem.addEventListener('drop', (e) => {
+              if (activeDragType !== 'window') return;
+              e.preventDefault();
+              e.stopPropagation();
+              const targetBefore = dropBeforeHwnd;
+              clearDragIndicators();
+              dispatchWindowMoveDrop(getDraggedHwnds(e), ws.id, targetBefore);
+            });
+
             appItem.addEventListener('dragstart', (e) => {
               closeContextMenu();
               isDraggingWindow = true;
+              activeDragType = 'window';
+              dropBeforeHwnd = 0;
               previewImg.classList.remove('active');
 
               if (!selectedHwnds.has(app.hwnd)) {
@@ -726,7 +827,10 @@
 
             appItem.addEventListener('dragend', () => {
               isDraggingWindow = false;
+              activeDragType = null;
               activeDragHwnds = [];
+              dropBeforeHwnd = 0;
+              clearDragIndicators();
               document.querySelectorAll('.app-item.dragging').forEach(el => el.classList.remove('dragging'));
               if (dragGhostEl) {
                 dragGhostEl.remove();

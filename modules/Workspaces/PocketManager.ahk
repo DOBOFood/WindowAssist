@@ -125,6 +125,7 @@ class PocketManager {
 
         this.pocketWindows.Push(hwnd)
         this.currentIndex := this.pocketWindows.Length
+        WorkspaceOrder.RemoveHwnd(hwnd)
 
         ; Pocket windows detach from individual workspaces (ws := 0)
         mon := GetWindowMonitor(hwnd)

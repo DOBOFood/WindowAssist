@@ -355,6 +355,16 @@ html[data-pocket="off"] .overview-balancer {
   border: 2px solid var(--col-ws-border);
 }
 
+.workspace-card.dragging-ws {
+  opacity: 0.45;
+}
+
+.workspace-card.drag-over-swap {
+  border: 2px dashed var(--col-ws-border);
+  box-shadow: 0 0 0 3px rgba(0, 120, 215, 0.28);
+  transform: scale(1.02);
+}
+
 .app-context-menu {
   position: fixed;
   background: rgba(32, 32, 35, 0.95);
@@ -461,6 +471,14 @@ html[data-pocket="off"] .overview-balancer {
 
 .app-item.dragging {
   opacity: 0.5;
+}
+
+.app-item.drop-before {
+  box-shadow: -3px 0 0 0 var(--col-ws-border);
+}
+
+.app-item.drop-after {
+  box-shadow: 3px 0 0 0 var(--col-ws-border);
 }
 
 .drag-multi-ghost {
@@ -789,6 +807,14 @@ html[data-design="compact"] .app-title {
   flex: 1;
   font-size: 12px;
   text-align: left;
+}
+
+html[data-design="compact"] .app-item.drop-before {
+  box-shadow: 0 -2px 0 0 var(--col-ws-border);
+}
+
+html[data-design="compact"] .app-item.drop-after {
+  box-shadow: 0 2px 0 0 var(--col-ws-border);
 }
 
 /* --- Design: High Contrast (high_contrast) --- */
