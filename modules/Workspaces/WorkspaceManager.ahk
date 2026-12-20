@@ -691,7 +691,23 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false)
         ShowOSD(targetWs)
         PocketManager.ApplyLayerHierarchy()
         isSwitchingWorkspace := false
+        if (closeOverview || !OverviewController.isOpen) {
+            if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
+                rootPref := GetRootManagedWindow(preferredHwnd)
+                if (rootPref && wsWindows.Has(rootPref) && !PocketManager.IsInPocket(rootPref))
+                    CrossWorkspaceAltTab.RecordActiveWindow(rootPref)
+            }
+        }
         return
+    }
+
+    if (!CrossWorkspaceAltTab.HasPendingSwitch(targetMon)) {
+        outHwnd := 0
+        try outHwnd := GetRootManagedWindow(WinExist("A"))
+        if !(outHwnd && wsWindows.Has(outHwnd) && wsWindows[outHwnd].mon == targetMon && wsWindows[outHwnd].ws == oldWs && !wsWindows[outHwnd].isOffscreen && !PocketManager.IsInPocket(outHwnd))
+            outHwnd := GetRootManagedWindow(FindTopWindowOnWorkspace(targetMon, oldWs))
+        if (outHwnd && wsWindows.Has(outHwnd) && !PocketManager.IsInPocket(outHwnd))
+            CrossWorkspaceAltTab.RecordActiveWindow(outHwnd)
     }
 
     currentWorkspaces[targetMon] := targetWs
@@ -758,6 +774,21 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false)
     if (OverviewController.isOpen) {
         OverviewController.EnsureTopmost()
         OverviewController.PushStateToWeb(targetMon)
+    } else {
+        activatedHwnd := 0
+        if (preferredHwnd && WinExist("ahk_id " preferredHwnd))
+            activatedHwnd := GetRootManagedWindow(preferredHwnd)
+        if (!activatedHwnd) {
+            try fgAfter := WinExist("A")
+            if (fgAfter)
+                activatedHwnd := GetRootManagedWindow(fgAfter)
+        }
+        if (activatedHwnd && (!wsWindows.Has(activatedHwnd) || wsWindows[activatedHwnd].mon != targetMon || wsWindows[activatedHwnd].ws != targetWs || PocketManager.IsInPocket(activatedHwnd)))
+            activatedHwnd := 0
+
+        CrossWorkspaceAltTab.MarkPendingSwitch(targetMon, targetWs, activatedHwnd)
+        if (!HotkeyManager.IsPrimaryModifierDown())
+            CrossWorkspaceAltTab.CommitPendingSwitch(targetMon)
     }
 
     SetTimer(SaveState, -200)

@@ -138,6 +138,40 @@ class HotkeyManager {
         return true
     }
 
+    static GetPrimaryModifier(profileName := "") {
+        if (profileName == "")
+            profileName := ConfigManager.Get("hotkeys.activeProfile", "default")
+        primaryMods := ConfigManager.Get("hotkeys.primaryModifiers", Map())
+        if (primaryMods is Map && primaryMods.Has(profileName)) {
+            mod := Trim(String(primaryMods[profileName]))
+            if (mod != "")
+                return mod
+        }
+        return "NumLock"
+    }
+
+    static IsPrimaryModifierDown() {
+        mod := this.GetPrimaryModifier()
+        switch mod, false {
+            case "Ctrl", "Control":
+                return GetKeyState("Ctrl", "P")
+            case "Alt":
+                return GetKeyState("Alt", "P")
+            case "Shift":
+                return GetKeyState("Shift", "P")
+            case "Win":
+                return (GetKeyState("LWin", "P") || GetKeyState("RWin", "P"))
+            default:
+                return GetKeyState(mod, "P")
+        }
+    }
+
+    static OnPrimaryModifierUp() {
+        if (!this.AreMovePrefixKeysPressed())
+            EndPendingMove()
+        CrossWorkspaceAltTab.CommitPendingSwitch()
+    }
+
     static RegisterBaseHooks() {
         this.RegisterPrefixHooks()
     }
@@ -155,7 +189,16 @@ class HotkeyManager {
         }
         this.activePrefixHooks := []
 
+        primaryMod := this.GetPrimaryModifier()
+        primaryLower := StrLower(primaryMod)
+        if (primaryLower == "control")
+            primaryLower := "ctrl"
+        else if (primaryLower == "windows")
+            primaryLower := "win"
+
         seenTokens := Map()
+        tokensToRegister := []
+
         for pref in this.currentModifiers {
             s := Trim(pref)
             if (s == "")
@@ -166,39 +209,7 @@ class HotkeyManager {
                 p := Trim(rawPart)
                 if (p == "")
                     continue
-                pLower := StrLower(p)
-                if seenTokens.Has(pLower)
-                    continue
-                seenTokens[pLower] := true
-
-                switch p, false {
-                    case "Shift":
-                        this._AddPrefixHook("~*LShift", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*LShift Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                        this._AddPrefixHook("~*RShift", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*RShift Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                    case "Ctrl", "Control":
-                        this._AddPrefixHook("~*LCtrl", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*LCtrl Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                        this._AddPrefixHook("~*RCtrl", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*RCtrl Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                    case "Alt":
-                        this._AddPrefixHook("~*LAlt", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*LAlt Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                        this._AddPrefixHook("~*RAlt", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*RAlt Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                    case "Win":
-                        this._AddPrefixHook("~*LWin", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*LWin Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                        this._AddPrefixHook("~*RWin", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*RWin Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                    case "NumLock", "CapsLock", "ScrollLock":
-                        this._AddPrefixHook("*" p, (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("*" p " Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                    default:
-                        this._AddPrefixHook("~*" p, (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                        this._AddPrefixHook("~*" p " Up", (*) => (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0))
-                }
+                tokensToRegister.Push(p)
             }
 
             lastPart := Trim(parts[parts.Length])
@@ -214,8 +225,57 @@ class HotkeyManager {
             }
 
             if (mods != "") {
+                lastLower := StrLower(lastPart)
+                if (lastLower == "control")
+                    lastLower := "ctrl"
+                else if (lastLower == "windows")
+                    lastLower := "win"
                 this._AddPrefixHook("~*" mods lastPart, (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
-                this._AddPrefixHook("~*" mods lastPart " Up", (*) => EndPendingMove())
+                this._AddPrefixHook("~*" mods lastPart " Up", (*) => (EndPendingMove(), (lastLower == primaryLower && !this.IsPrimaryModifierDown()) ? this.OnPrimaryModifierUp() : 0))
+            }
+        }
+
+        if (primaryMod != "")
+            tokensToRegister.Push(primaryMod)
+
+        for p in tokensToRegister {
+            pLower := StrLower(p)
+            if (pLower == "control")
+                pLower := "ctrl"
+            else if (pLower == "windows")
+                pLower := "win"
+            if seenTokens.Has(pLower)
+                continue
+            seenTokens[pLower] := true
+
+            isPrimary := (pLower == primaryLower)
+            switch p, false {
+                case "Shift":
+                    this._AddPrefixHook("~*LShift", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*LShift Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                    this._AddPrefixHook("~*RShift", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*RShift Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                case "Ctrl", "Control":
+                    this._AddPrefixHook("~*LCtrl", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*LCtrl Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                    this._AddPrefixHook("~*RCtrl", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*RCtrl Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                case "Alt":
+                    this._AddPrefixHook("~*LAlt", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*LAlt Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                    this._AddPrefixHook("~*RAlt", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*RAlt Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                case "Win":
+                    this._AddPrefixHook("~*LWin", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*LWin Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                    this._AddPrefixHook("~*RWin", (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*RWin Up", (*) => (isPrimary && !this.IsPrimaryModifierDown() ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                case "NumLock", "CapsLock", "ScrollLock":
+                    this._AddPrefixHook("*" p, (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("*" p " Up", (*) => (isPrimary ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
+                default:
+                    this._AddPrefixHook("~*" p, (*) => (this.AreMovePrefixKeysPressed() ? StartPendingMove() : 0))
+                    this._AddPrefixHook("~*" p " Up", (*) => (isPrimary ? this.OnPrimaryModifierUp() : (!this.AreMovePrefixKeysPressed() ? EndPendingMove() : 0)))
             }
         }
     }
@@ -255,10 +315,11 @@ class HotkeyManager {
         if !(binds is Map)
             return
 
-        if binds.Has("move_window_prefix") {
+        if binds.Has("move_window_prefix")
             this.currentModifiers := this._ToArrayList(binds["move_window_prefix"])
-            this.RegisterPrefixHooks()
-        }
+        else
+            this.currentModifiers := []
+        this.RegisterPrefixHooks()
 
         delayedBinds := []
 

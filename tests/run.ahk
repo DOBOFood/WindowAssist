@@ -2,6 +2,15 @@
 #Warn All, Off
 #SingleInstance Force
 
+OnError(OnTestError)
+OnTestError(err, mode) {
+    msg := "ERROR: " err.Message " at " err.File ":" err.Line "`n"
+    try FileAppend(msg, "**")
+    try FileDelete(A_ScriptDir "\last-run.txt")
+    try FileAppend("FAIL - " msg, A_ScriptDir "\last-run.txt", "UTF-8-RAW")
+    ExitApp(1)
+}
+
 ; Minimal test runner for logic that does not need a GUI.
 ; Run:  AutoHotkey64.exe tests\run.ahk
 ; Exit: 0 = all passed, 1 = failures
@@ -18,6 +27,9 @@
 #Include ..\core\ConfigManager.ahk
 #Include ..\modules\Workspaces\WindowMover.ahk
 #Include ..\modules\Workspaces\WorkspaceManager.ahk
+#Include ..\modules\Workspaces\PocketManager.ahk
+#Include ..\modules\AltTab\CrossWorkspaceAltTab.ahk
+#Include ..\input\HotkeyManager.ahk
 
 global gRun := 0
 global gFail := 0
@@ -566,6 +578,67 @@ if nodeFound {
     i18nExit := RunWait('"' A_ComSpec '" /c node "' A_ScriptDir '\..\tools\check_i18n.js"', , "Hide")
     AssertEq("translation key sets match English", i18nExit, 0)
 }
+
+; ------------------------------------------------------- Alt+Tab pending MRU
+
+ConfigManager.configData := Map()
+AssertEq("primary modifier defaults to NumLock", HotkeyManager.GetPrimaryModifier(), "NumLock")
+ConfigManager.configData := Map(
+    "hotkeys", Map(
+        "activeProfile", "custom",
+        "primaryModifiers", Map("custom", "CapsLock")
+    )
+)
+AssertEq("primary modifier reads active profile", HotkeyManager.GetPrimaryModifier(), "CapsLock")
+ConfigManager.configData := Map()
+
+CrossWorkspaceAltTab.historyPerMon := Map()
+CrossWorkspaceAltTab.pendingByMon := Map()
+wsWindows := Map(
+    101, { mon: 1, ws: 1, isOffscreen: false },
+    202, { mon: 1, ws: 2, isOffscreen: false },
+    303, { mon: 1, ws: 3, isOffscreen: false }
+)
+currentWorkspaces := [1, 1, 1, 1]
+
+CrossWorkspaceAltTab.RecordActiveWindow(101)
+CrossWorkspaceAltTab.MarkPendingSwitch(1, 2, 202)
+CrossWorkspaceAltTab.MarkPendingSwitch(1, 3, 303)
+AssertEq("intermediate ws not recorded before release", CrossWorkspaceAltTab.historyPerMon[1].Length, 1)
+AssertTrue("pending switch tracked", CrossWorkspaceAltTab.HasPendingSwitch(1))
+
+currentWorkspaces[1] := 3
+CrossWorkspaceAltTab.CommitPendingSwitch(1, (m, w, pref) => pref)
+AssertTrue("pending switch cleared after commit", !CrossWorkspaceAltTab.HasPendingSwitch(1))
+AssertEq("MRU has final and start windows only", CrossWorkspaceAltTab.historyPerMon[1].Length, 2)
+AssertEq("MRU top is final ws window", CrossWorkspaceAltTab.historyPerMon[1][1], 303)
+AssertEq("MRU second is origin ws window", CrossWorkspaceAltTab.historyPerMon[1][2], 101)
+
+; Stale HWND fallback
+CrossWorkspaceAltTab.MarkPendingSwitch(1, 3, 999)
+CrossWorkspaceAltTab.CommitPendingSwitch(1, (m, w, pref) => (wsWindows.Has(pref) ? pref : 303))
+AssertEq("stale preferred hwnd falls back to live window", CrossWorkspaceAltTab.historyPerMon[1][1], 303)
+
+; Empty workspace (resolver returns 0)
+CrossWorkspaceAltTab.MarkPendingSwitch(1, 4, 0)
+currentWorkspaces[1] := 4
+CrossWorkspaceAltTab.CommitPendingSwitch(1, (m, w, pref) => 0)
+AssertTrue("empty workspace commit clears pending", !CrossWorkspaceAltTab.HasPendingSwitch(1))
+AssertEq("empty workspace commit keeps existing MRU", CrossWorkspaceAltTab.historyPerMon[1].Length, 2)
+
+; Fallback flush when Up event was missed
+currentWorkspaces[1] := 3
+CrossWorkspaceAltTab.historyPerMon[1] := [101]
+CrossWorkspaceAltTab.MarkPendingSwitch(1, 3, 303)
+CrossWorkspaceAltTab.FlushPendingIfModifierReleased(1, true, (m, w, pref) => pref)
+AssertTrue("flush skips while modifier still held", CrossWorkspaceAltTab.HasPendingSwitch(1))
+AssertEq("history unchanged while modifier held", CrossWorkspaceAltTab.historyPerMon[1].Length, 1)
+CrossWorkspaceAltTab.FlushPendingIfModifierReleased(1, false, (m, w, pref) => pref)
+AssertTrue("flush commits when modifier released", !CrossWorkspaceAltTab.HasPendingSwitch(1))
+AssertEq("flush records final window in MRU", CrossWorkspaceAltTab.historyPerMon[1][1], 303)
+
+wsWindows := Map()
+currentWorkspaces := [1, 1, 1, 1]
 
 ; ------------------------------------------------------- AHK v1 leftovers
 

@@ -6,10 +6,85 @@ class CrossWorkspaceAltTab {
     static entries := []
     static selectedIndex := 1
     static historyPerMon := Map() ; Key: mon (int), Val: Array of hwnd (MRU order: [newest, ..., oldest])
+    static pendingByMon := Map()  ; Key: mon (int), Val: {ws: int, hwnd: int}
     static activeIcons := []
     static targetMon := 1
     static guiBounds := {x: 0, y: 0, w: 0, h: 0}
     static watchTimer := 0
+
+    static MarkPendingSwitch(mon, ws, preferredHwnd := 0) {
+        this.pendingByMon[mon] := { ws: ws, hwnd: preferredHwnd }
+    }
+
+    static HasPendingSwitch(mon := 0) {
+        if (mon > 0)
+            return this.pendingByMon.Has(mon)
+        return this.pendingByMon.Count > 0
+    }
+
+    static _ResolveLiveWindow(mon, ws, preferredHwnd := 0) {
+        global wsWindows
+        if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
+            rootPref := GetRootManagedWindow(preferredHwnd)
+            if (rootPref && wsWindows.Has(rootPref) && !PocketManager.IsInPocket(rootPref)) {
+                info := wsWindows[rootPref]
+                if (info.mon == mon && info.ws == ws && !info.isOffscreen)
+                    return rootPref
+            }
+        }
+        fg := 0
+        try fg := WinGetID("A")
+        if (fg) {
+            rootFg := GetRootManagedWindow(fg)
+            if (rootFg && wsWindows.Has(rootFg) && !PocketManager.IsInPocket(rootFg)) {
+                info := wsWindows[rootFg]
+                if (info.mon == mon && info.ws == ws && !info.isOffscreen)
+                    return rootFg
+            }
+        }
+        topHwnd := FindTopWindowOnWorkspace(mon, ws)
+        if (topHwnd) {
+            rootTop := GetRootManagedWindow(topHwnd)
+            if (rootTop && wsWindows.Has(rootTop) && !PocketManager.IsInPocket(rootTop))
+                return rootTop
+        }
+        return 0
+    }
+
+    static CommitPendingSwitch(mon := 0, resolveHwndFn := "") {
+        global currentWorkspaces
+        if (this.pendingByMon.Count == 0)
+            return
+
+        mons := []
+        if (mon > 0) {
+            if (this.pendingByMon.Has(mon))
+                mons.Push(mon)
+        } else {
+            for m, _ in this.pendingByMon
+                mons.Push(m)
+        }
+
+        for m in mons {
+            entry := this.pendingByMon[m]
+            this.pendingByMon.Delete(m)
+
+            if (!currentWorkspaces.Has(m) || currentWorkspaces[m] != entry.ws)
+                continue
+
+            hwnd := resolveHwndFn
+                ? resolveHwndFn(m, entry.ws, entry.hwnd)
+                : this._ResolveLiveWindow(m, entry.ws, entry.hwnd)
+            if (hwnd)
+                this.RecordActiveWindow(hwnd)
+        }
+    }
+
+    static FlushPendingIfModifierReleased(mon := 0, isModDown := "", resolveHwndFn := "") {
+        down := (isModDown == "") ? HotkeyManager.IsPrimaryModifierDown() : !!isModDown
+        if (!down && this.HasPendingSwitch(mon))
+            this.CommitPendingSwitch(mon, resolveHwndFn)
+    }
 
     static Init() {
         Hotkey("!Tab", ObjBindMethod(this, "OnAltTab"), "On")
@@ -135,6 +210,7 @@ class CrossWorkspaceAltTab {
 
         curMon := GetCurrentTargetMonitor()
         this.targetMon := curMon
+        this.FlushPendingIfModifierReleased(curMon)
 
         fgHwnd := 0
         try fgHwnd := WinGetID("A")
