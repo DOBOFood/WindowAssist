@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Colore di sfondo Overview",
     "overviewBgColor_desc": "Colore di sfondo dietro la schermata panoramica",
     "overviewBgOpacity": "Opacità sfondo Overview (%)",
-    "overviewBgOpacity_desc": "Da 0% (completamente trasparente) a 100% (colore pieno)"
+    "overviewBgOpacity_desc": "Da 0% (completamente trasparente) a 100% (colore pieno)",
+    "groupPocket": "Tasca (Pocket)",
+    "pocketEnabled": "Abilita Pocket",
+    "pocketEnabled_desc": "Mostra la barra laterale Pocket nella panoramica e abilita le scorciatoie Pocket. Se disabilitato, i tasti rapidi restano liberi per altre azioni."
   }
 });

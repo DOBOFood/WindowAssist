@@ -182,8 +182,15 @@
             const b = parseInt(bgHex.slice(5, 7), 16);
             document.documentElement.style.setProperty('--ov-bg', `rgba(${r}, ${g}, ${b}, ${(op / 100).toFixed(2)})`);
           }
+          const pocketEnabled = (data.pocketEnabled === undefined) ? true : !!data.pocketEnabled;
+          document.documentElement.setAttribute('data-pocket', pocketEnabled ? 'on' : 'off');
           renderWorkspaces(data.workspaces, data.currentWs);
-          renderPocket(data.pocketApps || []);
+          if (pocketEnabled) {
+            renderPocket(data.pocketApps || []);
+          } else {
+            currentPocketData = [];
+            hidePocketPreview();
+          }
         } else if (data.action === 'PREVIEW_RESULT') {
           if (data.hwnd && data.preview) {
             previewCache.set(data.hwnd, data.preview);

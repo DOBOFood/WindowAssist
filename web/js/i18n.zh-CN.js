@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Overview 背景颜色",
     "overviewBgColor_desc": "工作区概览界面背后的背景颜色",
     "overviewBgOpacity": "Overview 背景不透明度 (%)",
-    "overviewBgOpacity_desc": "从 0%（完全透明）到 100%（纯色）"
+    "overviewBgOpacity_desc": "从 0%（完全透明）到 100%（纯色）",
+    "groupPocket": "口袋 (Pocket)",
+    "pocketEnabled": "启用 Pocket",
+    "pocketEnabled_desc": "在概览中显示 Pocket 侧边栏并启用 Pocket 快捷键。关闭后，其快捷键将释放给其他操作。"
   }
 });

@@ -143,6 +143,11 @@ body, html {
   pointer-events: none;
 }
 
+html[data-pocket="off"] .pocket-sidebar,
+html[data-pocket="off"] .overview-balancer {
+  display: none;
+}
+
 .workspaces-center-wrapper {
   flex: 1;
   min-width: 0;

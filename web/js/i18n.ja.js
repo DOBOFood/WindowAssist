@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Overview の背景色",
     "overviewBgColor_desc": "ワークスペース概要画面の背景色",
     "overviewBgOpacity": "Overview 背景の不透明度 (%)",
-    "overviewBgOpacity_desc": "0%（完全透明）から 100%（不透明）まで"
+    "overviewBgOpacity_desc": "0%（完全透明）から 100%（不透明）まで",
+    "groupPocket": "ポケット (Pocket)",
+    "pocketEnabled": "Pocket を有効にする",
+    "pocketEnabled_desc": "Overview に Pocket サイドバーを表示し、Pocket のホットキーを有効にします。無効にするとショートカットが他の操作に解放されます。"
   }
 });

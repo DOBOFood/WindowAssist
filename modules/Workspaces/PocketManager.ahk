@@ -10,12 +10,33 @@ class PocketManager {
     static borderColor := "FFD700"
     static borderWidth := 3
     static isWatchdogRunning := false
+    static watchdogTimer := 0
+
+    static IsEnabled() {
+        return !!ConfigManager.Get("general.pocket.enabled", true)
+    }
+
+    static DisableRuntime() {
+        if (this.watchdogTimer) {
+            SetTimer(this.watchdogTimer, 0)
+            this.watchdogTimer := 0
+        }
+        this.isWatchdogRunning := false
+        while (this.pocketWindows.Length > 0) {
+            this.RemoveWindow(this.pocketWindows[1])
+        }
+        this.NotifyOverview()
+    }
 
     static Init() {
+        if (!this.IsEnabled())
+            return
         if (!this.isWatchdogRunning) {
             this.isWatchdogRunning := true
+            if (!this.watchdogTimer)
+                this.watchdogTimer := () => this.Watchdog()
             ; Run watchdog timer every 60ms to keep border geometry in sync without flooding message queues
-            SetTimer(() => this.Watchdog(), 60)
+            SetTimer(this.watchdogTimer, 60)
         }
     }
 
@@ -60,6 +81,8 @@ class PocketManager {
     }
 
     static ToggleCurrentWindow() {
+        if (!this.IsEnabled())
+            return
         activeHwnd := WinExist("A")
         if (!activeHwnd)
             return
@@ -75,6 +98,8 @@ class PocketManager {
     }
 
     static ToggleWindow(hwnd) {
+        if (!this.IsEnabled())
+            return
         if (!hwnd || !WinExist("ahk_id " hwnd))
             return
 
@@ -88,6 +113,8 @@ class PocketManager {
 
     static AddWindow(hwnd) {
         global currentWorkspaces, wsWindows
+        if (!this.IsEnabled())
+            return
         if (!hwnd || !WinExist("ahk_id " hwnd))
             return
 
@@ -162,6 +189,8 @@ class PocketManager {
      * - If a pocket window is already active, conceals it and advances to the next entry.
      */
     static Cycle() {
+        if (!this.IsEnabled())
+            return
         this.CleanupDeadWindows()
         count := this.pocketWindows.Length
         if (count == 0)
@@ -203,6 +232,8 @@ class PocketManager {
      * Hides if already visible and active; otherwise displays and brings to front.
      */
     static ToggleSummon() {
+        if (!this.IsEnabled())
+            return
         this.CleanupDeadWindows()
         count := this.pocketWindows.Length
         if (count == 0)
@@ -333,6 +364,8 @@ class PocketManager {
      */
     static ApplyLayerHierarchy() {
         global osdGlobalGui
+        if (!this.IsEnabled())
+            return
         pocketHwnd := this.GetVisiblePocketWindow()
         if (!pocketHwnd || !WinExist("ahk_id " pocketHwnd))
             return
@@ -527,6 +560,10 @@ class PocketManager {
     }
 
     static Watchdog() {
+        if (!this.IsEnabled()) {
+            this.DisableRuntime()
+            return
+        }
         this.CleanupDeadWindows()
         if (this.pocketWindows.Length == 0)
             return
@@ -561,6 +598,8 @@ class PocketManager {
     }
 
     static GetOverviewData() {
+        if (!this.IsEnabled())
+            return []
         this.CleanupDeadWindows()
         res := []
         for hwnd in this.pocketWindows {

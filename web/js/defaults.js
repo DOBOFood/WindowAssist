@@ -45,6 +45,9 @@ const DEFAULT_CONFIG = {
       "posYPercent": 82,
       "position": "bottom_center"
     },
+    "pocket": {
+      "enabled": 1
+    },
     "taskbar": {
       "hideTaskList": 0
     },

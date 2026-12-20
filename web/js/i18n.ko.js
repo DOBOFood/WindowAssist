@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Overview 배경색",
     "overviewBgColor_desc": "작업 공간 개요 화면 뒤의 배경 색상",
     "overviewBgOpacity": "Overview 배경 불투명도 (%)",
-    "overviewBgOpacity_desc": "0%(완전 투명)에서 100%(단색)까지"
+    "overviewBgOpacity_desc": "0%(완전 투명)에서 100%(단색)까지",
+    "groupPocket": "포켓 (Pocket)",
+    "pocketEnabled": "Pocket 사용",
+    "pocketEnabled_desc": "Overview에 Pocket 사이드바를 표시하고 Pocket 단축키를 활성화합니다. 끄면 해당 단축키를 다른 동작에 사용할 수 있습니다."
   }
 });

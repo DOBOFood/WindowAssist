@@ -356,6 +356,8 @@ class HotkeyManager {
         for actionKey, shortcutVal in binds {
             if (actionKey == "move_window_prefix" || actionKey == "window_mouse_modifier" || actionKey == "window_mouse_move" || actionKey == "window_mouse_resize" || actionKey == "layer_peeker")
                 continue
+            if (!this.IsActionEnabled(actionKey))
+                continue
 
             shortcutList := this._ToArrayList(shortcutVal)
             if (shortcutList.Length == 0)
@@ -387,6 +389,12 @@ class HotkeyManager {
 
     static _WithLogging(actionKey, actionFn) {
         return () => (ErrorLogger.Record("hotkey " actionKey), actionFn())
+    }
+
+    static IsActionEnabled(actionKey) {
+        if (actionKey == "pocket_toggle_window" || actionKey == "pocket_cycle" || actionKey == "pocket_summon")
+            return PocketManager.IsEnabled()
+        return true
     }
 
     static _RegisterSingle(key, cond, actionFn, scStr) {
@@ -644,8 +652,11 @@ SettingsIPCHandler(data, webInst, settingsGui := 0) {
             }
 
             activeProf := ConfigManager.Get("hotkeys.activeProfile", "default")
-            if InStr(keyPath, "hotkeys.profiles." activeProf) || InStr(keyPath, "hotkeys.activeProfile") {
+            if InStr(keyPath, "hotkeys.profiles." activeProf) || InStr(keyPath, "hotkeys.activeProfile") || (keyPath == "general.pocket.enabled" || keyPath == "general") {
                 HotkeyManager.ApplyProfile(activeProf)
+            }
+            if ((keyPath == "general.pocket.enabled" || keyPath == "general") && OverviewController.isOpen) {
+                OverviewController.PushStateToWeb(OverviewController.currentMon)
             }
         }
     }

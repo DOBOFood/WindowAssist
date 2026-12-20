@@ -112,6 +112,9 @@ class ConfigManager {
                 "altTab", Map(
                     "enabled", true,
                     "showWorkspaceBadge", true
+                ),
+                "pocket", Map(
+                    "enabled", true
                 )
             ),
             "appearance", Map(
@@ -444,6 +447,9 @@ class ConfigManager {
                     Rules.ignoreProcesses[StrLower(p)] := true
             }
         }
+
+        if (!PocketManager.IsEnabled())
+            PocketManager.DisableRuntime()
     }
 
     static ApplyTaskbarVisibility(hideTaskList) {

@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Hintergrundfarbe der Übersicht",
     "overviewBgColor_desc": "Hintergrundfarbe hinter der Arbeitsbereichs-Übersicht",
     "overviewBgOpacity": "Hintergrund-Deckkraft der Übersicht (%)",
-    "overviewBgOpacity_desc": "Von 0 % (vollständig transparent) bis 100 % (deckend)"
+    "overviewBgOpacity_desc": "Von 0 % (vollständig transparent) bis 100 % (deckend)",
+    "groupPocket": "Pocket (Ablage)",
+    "pocketEnabled": "Pocket aktivieren",
+    "pocketEnabled_desc": "Pocket-Seitenleiste in der Übersicht anzeigen und Pocket-Hotkeys aktivieren. Wenn deaktiviert, stehen die Kürzel anderen Aktionen frei."
   }
 });

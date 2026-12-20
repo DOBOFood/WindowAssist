@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Kolor tła Overview",
     "overviewBgColor_desc": "Kolor podkładu za ekranem przeglądu pulpitów",
     "overviewBgOpacity": "Krycie tła Overview (%)",
-    "overviewBgOpacity_desc": "Od 0% (w pełni przezroczyste) do 100% (jednolity kolor)"
+    "overviewBgOpacity_desc": "Od 0% (w pełni przezroczyste) do 100% (jednolity kolor)",
+    "groupPocket": "Kieszeń (Pocket)",
+    "pocketEnabled": "Włącz Pocket",
+    "pocketEnabled_desc": "Pokazuj panel boczny Pocket w Overview i włącz skróty Pocket. Po wyłączeniu jego skróty są wolne dla innych akcji."
   }
 });

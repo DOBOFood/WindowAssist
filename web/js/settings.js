@@ -365,6 +365,12 @@ function syncFormValues() {
 
   document.getElementById("gen_tb_hideTaskList").checked = !!currentConfig.general.taskbar.hideTaskList;
 
+  const elPocketEnabled = document.getElementById("gen_pocket_enabled");
+  if (elPocketEnabled) {
+    elPocketEnabled.checked = isPocketEnabled();
+  }
+  updatePocketControlsState();
+
   const elSettingsTheme = document.getElementById("app_settingsTheme");
   if (elSettingsTheme) {
     const themeVal = getPropertyByPath(currentConfig, "appearance.settingsTheme");
@@ -438,6 +444,25 @@ function syncFormValues() {
 function onAnimationsEnabledChange(checked) {
   updateSetting("appearance.animationsEnabled", checked ? 1 : 0);
   updateAnimationDurationControlState();
+}
+
+function isPocketEnabled() {
+  const val = getPropertyByPath(currentConfig, "general.pocket.enabled");
+  return (val === undefined) ? true : !!val;
+}
+
+function onPocketEnabledChange(checked) {
+  updateSetting("general.pocket.enabled", !!checked);
+  updatePocketControlsState();
+  renderHotkeysList();
+}
+
+function updatePocketControlsState() {
+  const enabled = isPocketEnabled();
+  for (const rowId of ["row_col_pocketTheme", "row_col_pocketWindowBorder", "row_app_pocketBorderWidth"]) {
+    const row = document.getElementById(rowId);
+    if (row) row.classList.toggle("is-disabled", !enabled);
+  }
 }
 
 function updateAnimationDurationControlState() {
@@ -927,7 +952,11 @@ function normalizeCombo(combo) {
 // and NumLock+Alt+Left can coexist).
 function findHotkeyConflicts(binds) {
   const byCombo = new Map();
+  const pocketDisabled = !isPocketEnabled();
   for (const actionKey in binds) {
+    if (pocketDisabled && (actionKey === "pocket_toggle_window" || actionKey === "pocket_cycle" || actionKey === "pocket_summon")) {
+      continue;
+    }
     for (const combo of binds[actionKey] || []) {
       if (typeof combo !== "string" || !combo.trim()) continue;
       const normalized = normalizeCombo(combo);
@@ -967,7 +996,9 @@ function renderHotkeysList() {
     window: { title: t("groupHotkeysWindow"), items: [] }
   };
 
+  const pocketDisabled = !isPocketEnabled();
   HOTKEY_ACTIONS.forEach(act => {
+    if (pocketDisabled && act.group === "pocket") return;
     const title = t(act.i18nTitle, act.param ? { n: act.param } : null);
     const desc = t(act.i18nDesc, act.param ? { n: act.param } : null);
     const assignedBinds = binds[act.key] || [];

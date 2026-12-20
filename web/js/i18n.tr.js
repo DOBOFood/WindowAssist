@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Overview arka plan rengi",
     "overviewBgColor_desc": "Genel bakış ekranının arkasındaki arka plan rengi",
     "overviewBgOpacity": "Overview arka plan opaklığı (%)",
-    "overviewBgOpacity_desc": "%0 (tamamen saydam) ile %100 (düz renk) arası"
+    "overviewBgOpacity_desc": "%0 (tamamen saydam) ile %100 (düz renk) arası",
+    "groupPocket": "Cep (Pocket)",
+    "pocketEnabled": "Pocket'ı Etkinleştir",
+    "pocketEnabled_desc": "Genel Bakışta Pocket kenar çubuğunu göster ve Pocket kısayollarını etkinleştir. Kapalıyken kısayolları diğer eylemler için boşa çıkar."
   }
 });

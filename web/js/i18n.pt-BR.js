@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Cor de fundo do Overview",
     "overviewBgColor_desc": "Cor do fundo atrás da tela de visão geral",
     "overviewBgOpacity": "Opacidade do fundo do Overview (%)",
-    "overviewBgOpacity_desc": "De 0% (totalmente transparente) a 100% (cor sólida)"
+    "overviewBgOpacity_desc": "De 0% (totalmente transparente) a 100% (cor sólida)",
+    "groupPocket": "Pocket",
+    "pocketEnabled": "Ativar Pocket",
+    "pocketEnabled_desc": "Mostrar a barra lateral do Pocket na visão geral e ativar seus atalhos. Quando desativado, os atalhos ficam livres para outras ações."
   }
 });

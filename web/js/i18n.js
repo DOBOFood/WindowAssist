@@ -246,7 +246,11 @@ const I18N = {
     overviewBgColor: "Цвет фона Overview",
     overviewBgColor_desc: "Цвет подложки экрана обзора рабочих столов",
     overviewBgOpacity: "Непрозрачность фона Overview (%)",
-    overviewBgOpacity_desc: "От 0% (полностью прозрачный) до 100% (сплошной цвет)"
+    overviewBgOpacity_desc: "От 0% (полностью прозрачный) до 100% (сплошной цвет)",
+
+    groupPocket: "Карман (Pocket)",
+    pocketEnabled: "Включить карман (Pocket)",
+    pocketEnabled_desc: "Показывать боковую панель кармана в Overview и включать горячие клавиши кармана. При отключении его бинды освобождаются под другие действия."
   },
 
   en: {
@@ -496,7 +500,11 @@ const I18N = {
     overviewBgColor: "Overview Background Color",
     overviewBgColor_desc: "Backdrop tint color behind the workspace overview",
     overviewBgOpacity: "Overview Background Opacity (%)",
-    overviewBgOpacity_desc: "From 0% (fully transparent) to 100% (solid color)"
+    overviewBgOpacity_desc: "From 0% (fully transparent) to 100% (solid color)",
+
+    groupPocket: "Pocket",
+    pocketEnabled: "Enable Pocket",
+    pocketEnabled_desc: "Show the Pocket sidebar in Overview and enable Pocket hotkeys. When off, its shortcuts are freed for other actions."
   }
 };
 

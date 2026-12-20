@@ -640,6 +640,25 @@ AssertEq("flush records final window in MRU", CrossWorkspaceAltTab.historyPerMon
 wsWindows := Map()
 currentWorkspaces := [1, 1, 1, 1]
 
+; -------------------------------------------------------------------- Pocket
+
+AssertTrue("pocket enabled by default in config", defaults["general"]["pocket"]["enabled"] == true)
+ConfigManager.configData := Map("general", Map("pocket", Map("enabled", false)))
+AssertTrue("pocket disabled when config false", !PocketManager.IsEnabled())
+AssertEq("GetOverviewData empty when pocket disabled", PocketManager.GetOverviewData().Length, 0)
+AssertTrue("pocket hotkey disabled when pocket off", !HotkeyManager.IsActionEnabled("pocket_summon"))
+AssertTrue("non-pocket hotkey stays enabled", HotkeyManager.IsActionEnabled("overview_toggle"))
+
+ConfigManager.configData := Map()
+AssertTrue("pocket enabled by default at runtime", PocketManager.IsEnabled())
+AssertTrue("pocket hotkey enabled by default", HotkeyManager.IsActionEnabled("pocket_summon"))
+
+AssertTrue("settings expose pocket toggle", InStr(settingsHtmlText, 'id="gen_pocket_enabled"') > 0)
+AssertTrue("overview CSS hides pocket when off", InStr(overviewCssText, 'html[data-pocket="off"]') > 0)
+for key in ["groupPocket", "pocketEnabled", "pocketEnabled_desc"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
+
 ; ------------------------------------------------------- AHK v1 leftovers
 
 ; AHK v1 built-ins that no longer exist in v2. They only produce a VarUnset

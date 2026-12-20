@@ -221,6 +221,9 @@ Object.assign(window.I18N, {
     "overviewBgColor": "Couleur d'arrière-plan d'Overview",
     "overviewBgColor_desc": "Couleur de fond derrière la vue d'ensemble",
     "overviewBgOpacity": "Opacité du fond d'Overview (%)",
-    "overviewBgOpacity_desc": "De 0 % (entièrement transparent) à 100 % (couleur unie)"
+    "overviewBgOpacity_desc": "De 0 % (entièrement transparent) à 100 % (couleur unie)",
+    "groupPocket": "Poche (Pocket)",
+    "pocketEnabled": "Activer Pocket",
+    "pocketEnabled_desc": "Afficher la barre latérale Pocket dans l’aperçu et activer ses raccourcis. Désactivé, ses raccourcis sont libérés pour d’autres actions."
   }
 });

@@ -173,6 +173,7 @@ class OverviewController {
             "currentWs", curWs,
             "workspaces", workspacesArr,
             "pocketApps", pocketApps,
+            "pocketEnabled", PocketManager.IsEnabled() ? 1 : 0,
             "animationsEnabled", animEnabled ? 1 : 0,
             "animDuration", animDuration,
             "colors", appColors,
@@ -228,10 +229,14 @@ class OverviewController {
             }
         }
         else if (action == "REMOVE_FROM_POCKET") {
+            if (!PocketManager.IsEnabled())
+                return
             hwnd := Integer(data["hwnd"])
             PocketManager.RemoveWindow(hwnd)
         }
         else if (action == "ADD_TO_POCKET") {
+            if (!PocketManager.IsEnabled())
+                return
             hwndsToAdd := []
             if data.Has("hwnds") {
                 val := data["hwnds"]
