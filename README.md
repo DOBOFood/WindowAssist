@@ -17,8 +17,12 @@
     <a href="#install">Install</a> ·
     <a href="#under-the-hood">Under the hood</a>
   </p>
+</div>
 
-  <video src="https://github.com/user-attachments/assets/6731c28a-3509-40db-8235-632e34b09afa" controls></video>
+<div align="center">
+
+https://github.com/user-attachments/assets/6731c28a-3509-40db-8235-632e34b09afa
+
 </div>
 
 ## What it is
