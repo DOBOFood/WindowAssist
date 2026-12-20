@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Leiste mit App-Symbolen anzeigen",
     "wheelShowStripHud_desc": "Kompakte Arbeitsbereichsleiste mit App-Symbolen statt einer einzelnen OSD-Ziffer anzeigen.",
     "wheelSkipEmpty": "Leere Arbeitsbereiche überspringen",
-    "wheelSkipEmpty_desc": "Beim Scrollen Bereiche ohne offene Fenster überspringen."
+    "wheelSkipEmpty_desc": "Beim Scrollen Bereiche ohne offene Fenster überspringen.",
+    "act_radial_menu": "Radialmenü für Arbeitsbereiche",
+    "act_radial_menu_desc": "Halten, Cursor in Richtung eines Arbeitsbereichs bewegen und loslassen.",
+    "groupRadialMenu": "Radialmenü für Arbeitsbereiche",
+    "radialDeadzonePx": "Totzone in der Mitte (px)",
+    "radialDeadzonePx_desc": "Radius in der Mitte, in dem das Loslassen den Wechsel abbricht.",
+    "radialRadiusPx": "Ringradius (px)",
+    "radialRadiusPx_desc": "Außenradius des Radialmenüs um den Cursor."
   }
 });

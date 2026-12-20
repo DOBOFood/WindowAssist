@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "아이콘 스트립 HUD 표시",
     "wheelShowStripHud_desc": "단일 OSD 숫자 대신 앱 아이콘이 있는 간결한 작업공간 바를 표시합니다.",
     "wheelSkipEmpty": "빈 작업공간 건너뛰기",
-    "wheelSkipEmpty_desc": "스크롤할 때 열린 창이 없는 작업공간을 건너뜁니다."
+    "wheelSkipEmpty_desc": "스크롤할 때 열린 창이 없는 작업공간을 건너뜁니다.",
+    "act_radial_menu": "작업공간 원형 메뉴",
+    "act_radial_menu_desc": "누른 상태에서 원하는 방향으로 커서를 움직이고 떼면 즉시 전환됩니다.",
+    "groupRadialMenu": "원형 메뉴 설정",
+    "radialDeadzonePx": "중앙 데드존 (px)",
+    "radialDeadzonePx_desc": "메뉴 중앙에서 손을 뗄 때 전환이 취소되는 반경입니다.",
+    "radialRadiusPx": "링 반경 (px)",
+    "radialRadiusPx_desc": "커서 주변 원형 메뉴의 바깥 반경입니다."
   }
 });

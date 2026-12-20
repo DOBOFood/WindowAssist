@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "显示图标条 HUD",
     "wheelShowStripHud_desc": "使用带应用图标的紧凑工作区条代替单个 OSD 数字。",
     "wheelSkipEmpty": "跳过空工作区",
-    "wheelSkipEmpty_desc": "滚动时跳过没有打开窗口的工作区。"
+    "wheelSkipEmpty_desc": "滚动时跳过没有打开窗口的工作区。",
+    "act_radial_menu": "工作区径向菜单",
+    "act_radial_menu_desc": "按住并将光标划向目标扇区，松开即可立即切换。",
+    "groupRadialMenu": "径向菜单",
+    "radialDeadzonePx": "中心死区 (px)",
+    "radialDeadzonePx_desc": "在菜单中心松开时取消切换的半径。",
+    "radialRadiusPx": "圆环半径 (px)",
+    "radialRadiusPx_desc": "围绕光标的径向菜单外半径。"
   }
 });

@@ -18,6 +18,9 @@ class OverviewController {
         if (this.isOpen)
             return
 
+        RadialMenu.Cancel()
+        WheelSwitcher.Cancel()
+
         monIdx := GetCurrentTargetMonitor()
         this.currentMon := monIdx
 

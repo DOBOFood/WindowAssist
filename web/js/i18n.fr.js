@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Afficher la barre d’icônes",
     "wheelShowStripHud_desc": "Afficher une barre compacte des bureaux avec les icônes d’applications au lieu d’un simple chiffre OSD.",
     "wheelSkipEmpty": "Ignorer les bureaux vides",
-    "wheelSkipEmpty_desc": "Sauter les bureaux sans fenêtre ouverte lors du défilement."
+    "wheelSkipEmpty_desc": "Sauter les bureaux sans fenêtre ouverte lors du défilement.",
+    "act_radial_menu": "Menu radial des bureaux",
+    "act_radial_menu_desc": "Maintenez, glissez le curseur vers un secteur puis relâchez pour basculer instantanément.",
+    "groupRadialMenu": "Menu radial des bureaux",
+    "radialDeadzonePx": "Zone morte centrale (px)",
+    "radialDeadzonePx_desc": "Rayon central dans lequel le relâchement annule le changement.",
+    "radialRadiusPx": "Rayon de l’anneau (px)",
+    "radialRadiusPx_desc": "Rayon extérieur du menu radial autour du curseur."
   }
 });

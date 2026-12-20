@@ -97,6 +97,7 @@ let heldCustomModifier = ""; // Tracks NumLock or custom primary modifier during
 const HOTKEY_ACTIONS = [
   { key: "move_window_prefix", group: "sys", i18nTitle: "act_move_window_prefix", i18nDesc: "act_move_window_prefix_desc" },
   { key: "overview_toggle", group: "overview", i18nTitle: "act_overview_toggle", i18nDesc: "act_overview_toggle_desc" },
+  { key: "radial_menu", group: "overview", i18nTitle: "act_radial_menu", i18nDesc: "act_radial_menu_desc" },
   { key: "pocket_toggle_window", group: "pocket", i18nTitle: "act_pocket_toggle_window", i18nDesc: "act_pocket_toggle_window_desc" },
   { key: "pocket_cycle", group: "pocket", i18nTitle: "act_pocket_cycle", i18nDesc: "act_pocket_cycle_desc" },
   { key: "pocket_summon", group: "pocket", i18nTitle: "act_pocket_summon", i18nDesc: "act_pocket_summon_desc" },
@@ -348,6 +349,17 @@ function syncFormValues() {
   const elWsSkip = document.getElementById("gen_ws_skipEmpty");
   if (elWsSkip) {
     elWsSkip.checked = !!getPropertyByPath(currentConfig, "general.wheelSwitch.skipEmpty");
+  }
+
+  const elRadDeadzone = document.getElementById("gen_radial_deadzonePx");
+  if (elRadDeadzone) {
+    const v = getPropertyByPath(currentConfig, "general.radialMenu.deadzonePx");
+    elRadDeadzone.value = (v !== undefined) ? v : 28;
+  }
+  const elRadRadius = document.getElementById("gen_radial_radiusPx");
+  if (elRadRadius) {
+    const v = getPropertyByPath(currentConfig, "general.radialMenu.radiusPx");
+    elRadRadius.value = (v !== undefined) ? v : 132;
   }
 
   const elSafeZone = document.getElementById("gen_wm_safeZone");

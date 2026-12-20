@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "アイコン付きストリップ HUD を表示",
     "wheelShowStripHud_desc": "単一の OSD 数字の代わりにアプリアイコン付きデスクトップ一覧バーを表示します。",
     "wheelSkipEmpty": "空のデスクトップをスキップ",
-    "wheelSkipEmpty_desc": "スクロール時にウィンドウのないデスクトップを飛ばします。"
+    "wheelSkipEmpty_desc": "スクロール時にウィンドウのないデスクトップを飛ばします。",
+    "act_radial_menu": "デスクトップ放射メニュー",
+    "act_radial_menu_desc": "長押しして目的の方向へカーソルを動かし、離すと即座に切り替わります。",
+    "groupRadialMenu": "放射メニュー設定",
+    "radialDeadzonePx": "中央デッドゾーン (px)",
+    "radialDeadzonePx_desc": "離したときに切替をキャンセルする中央半径です。",
+    "radialRadiusPx": "リング半径 (px)",
+    "radialRadiusPx_desc": "カーソル周囲の放射メニューの外半径です。"
   }
 });

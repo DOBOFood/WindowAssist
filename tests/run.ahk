@@ -31,6 +31,7 @@ OnTestError(err, mode) {
 #Include ..\modules\Workspaces\PocketManager.ahk
 #Include ..\modules\AltTab\CrossWorkspaceAltTab.ahk
 #Include ..\modules\Workspaces\WheelSwitcher.ahk
+#Include ..\modules\Workspaces\RadialMenu.ahk
 #Include ..\input\HotkeyManager.ahk
 
 global gRun := 0
@@ -227,7 +228,7 @@ v2 := Map(
 AssertTrue("snapMode config migrates", ConfigManager.Migrate(v2))
 AssertTrue("snapMode removed on migration", !v2["general"]["windowMover"].Has("snapMode"))
 AssertTrue("snapEnabled added on migration", v2["general"]["windowMover"]["snapEnabled"] == true)
-AssertEq("version bumped to schema 3", v2["configVersion"], 3)
+AssertEq("version bumped to schema 3", v2["configVersion"], ConfigManager.SchemaVersion)
 AssertTrue("snap migration is idempotent", !ConfigManager.Migrate(v2))
 
 ; ------------------------------------------------------------------- Import
@@ -750,6 +751,84 @@ for ctrlId in ["gen_ws_deferUntilRelease", "gen_ws_showStripHud", "gen_ws_skipEm
 }
 for key in ["groupWheelSwitch", "wheelDeferUntilRelease", "wheelDeferUntilRelease_desc",
             "wheelShowStripHud", "wheelShowStripHud_desc", "wheelSkipEmpty", "wheelSkipEmpty_desc"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
+
+; ----------------------------------------------------- RadialMenu & Schema v4
+
+AssertEq("schema version is 4", ConfigManager.SchemaVersion, 4)
+AssertEq("default radial_menu bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["radial_menu"]), '["NumLock + MButton"]')
+AssertEq("default pocket_summon bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["pocket_summon"]), '["NumLock + V"]')
+AssertEq("default radial deadzone", defaults["general"]["radialMenu"]["deadzonePx"], 28)
+AssertEq("default radial radius", defaults["general"]["radialMenu"]["radiusPx"], 132)
+
+v3Def := Map(
+    "configVersion", 3,
+    "hotkeys", Map(
+        "primaryModifiers", Map("default", "NumLock", "altprof", "CapsLock"),
+        "profiles", Map(
+            "default", Map("pocket_summon", ["NumLock + MButton"]),
+            "custom", Map("pocket_summon", ["Ctrl + P"]),
+            "altprof", Map("pocket_summon", ["CapsLock + MButton"])
+        )
+    )
+)
+AssertTrue("schema v3 migrates to v4", ConfigManager.Migrate(v3Def))
+AssertEq("v4 migrates default pocket_summon", JSON.Dump(v3Def["hotkeys"]["profiles"]["default"]["pocket_summon"]), '["NumLock + V"]')
+AssertEq("v4 adds radial_menu to default", JSON.Dump(v3Def["hotkeys"]["profiles"]["default"]["radial_menu"]), '["NumLock + MButton"]')
+AssertEq("v4 preserves custom pocket_summon", JSON.Dump(v3Def["hotkeys"]["profiles"]["custom"]["pocket_summon"]), '["Ctrl + P"]')
+AssertEq("v4 adds radial_menu to custom", JSON.Dump(v3Def["hotkeys"]["profiles"]["custom"]["radial_menu"]), '["NumLock + MButton"]')
+AssertEq("v4 migrates altprof pocket_summon", JSON.Dump(v3Def["hotkeys"]["profiles"]["altprof"]["pocket_summon"]), '["CapsLock + V"]')
+AssertEq("v4 adds altprof radial_menu", JSON.Dump(v3Def["hotkeys"]["profiles"]["altprof"]["radial_menu"]), '["CapsLock + MButton"]')
+AssertEq("v4 stamps schema version", v3Def["configVersion"], 4)
+AssertTrue("v4 migration is idempotent", !ConfigManager.Migrate(v3Def))
+
+; HitTest
+AssertEq("radial deadzone center", RadialMenu.HitTest(0, 0, 6, 28), 0)
+AssertEq("radial deadzone diagonal inside", RadialMenu.HitTest(15, 15, 6, 28), 0)
+AssertEq("radial 0 ws returns 0", RadialMenu.HitTest(60, 0, 0, 28), 0)
+; 4 sectors (vertical mon 2)
+AssertEq("radial 4-ws up", RadialMenu.HitTest(0, -60, 4, 28), 1)
+AssertEq("radial 4-ws right", RadialMenu.HitTest(60, 0, 4, 28), 2)
+AssertEq("radial 4-ws down", RadialMenu.HitTest(0, 60, 4, 28), 3)
+AssertEq("radial 4-ws left", RadialMenu.HitTest(-60, 0, 4, 28), 4)
+; 6 sectors (primary mon 1)
+AssertEq("radial 6-ws up", RadialMenu.HitTest(0, -60, 6, 28), 1)
+AssertEq("radial 6-ws upper-right", RadialMenu.HitTest(52, -30, 6, 28), 2)
+AssertEq("radial 6-ws lower-right", RadialMenu.HitTest(52, 30, 6, 28), 3)
+AssertEq("radial 6-ws down", RadialMenu.HitTest(0, 60, 6, 28), 4)
+AssertEq("radial 6-ws lower-left", RadialMenu.HitTest(-52, 30, 6, 28), 5)
+AssertEq("radial 6-ws upper-left", RadialMenu.HitTest(-52, -30, 6, 28), 6)
+; Clamp max 8 sectors
+AssertEq("radial 9-ws clamps to 8 max", RadialMenu.HitTest(-35, -50, 9, 28), 8)
+
+; ClampCenterToMonitor
+cl1 := RadialMenu.ClampCenterToMonitor(5, 5, 132, 0, 0, 2560, 1440, 8)
+AssertEq("radial clamp top-left x", cl1.x, 140)
+AssertEq("radial clamp top-left y", cl1.y, 140)
+AssertTrue("radial clamp top-left flag", cl1.clamped)
+
+cl2 := RadialMenu.ClampCenterToMonitor(3210, 2395, 132, 3200, 0, 4550, 2400, 8)
+AssertEq("radial clamp mon2 x", cl2.x, 3340)
+AssertEq("radial clamp mon2 y", cl2.y, 2260)
+AssertTrue("radial clamp mon2 flag", cl2.clamped)
+
+cl3 := RadialMenu.ClampCenterToMonitor(1280, 720, 132, 0, 0, 2560, 1440, 8)
+AssertEq("radial center unchanged x", cl3.x, 1280)
+AssertEq("radial center unchanged y", cl3.y, 720)
+AssertTrue("radial center unclamped flag", !cl3.clamped)
+
+; ExtractTriggerKey
+AssertEq("extract trigger NumLock & MButton", RadialMenu.ExtractTriggerKey("NumLock & MButton"), "MButton")
+AssertEq("extract trigger ^!MButton", RadialMenu.ExtractTriggerKey("^!MButton"), "MButton")
+AssertEq("extract trigger ~*XButton1", RadialMenu.ExtractTriggerKey("~*XButton1"), "XButton1")
+AssertEq("extract trigger F4", RadialMenu.ExtractTriggerKey("F4"), "F4")
+
+AssertTrue("settings JS registers radial_menu", InStr(settingsJs, '"radial_menu"') > 0)
+AssertTrue("settings expose radial deadzone", InStr(settingsHtmlText, 'id="gen_radial_deadzonePx"') > 0)
+AssertTrue("settings expose radial radius", InStr(settingsHtmlText, 'id="gen_radial_radiusPx"') > 0)
+for key in ["act_radial_menu", "act_radial_menu_desc", "groupRadialMenu",
+            "radialDeadzonePx", "radialDeadzonePx_desc", "radialRadiusPx", "radialRadiusPx_desc"] {
     AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
 }
 

@@ -7,6 +7,7 @@ class ActionCatalog {
         this.catalog := Map(
             "move_window_prefix", Map("type", "prefix"),
             "overview_toggle", () => OverviewController.Toggle(),
+            "radial_menu", () => RadialMenu.Open(A_ThisHotkey),
             "pocket_toggle_window", () => PocketManager.ToggleCurrentWindow(),
             "pocket_cycle", () => PocketManager.Cycle(),
             "pocket_summon", () => PocketManager.ToggleSummon(),

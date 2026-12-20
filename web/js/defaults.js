@@ -30,7 +30,7 @@ const DEFAULT_CONFIG = {
     },
     "settingsTheme": "auto"
   },
-  "configVersion": 3,
+  "configVersion": 4,
   "general": {
     "altTab": {
       "enabled": 1,
@@ -47,6 +47,10 @@ const DEFAULT_CONFIG = {
     },
     "pocket": {
       "enabled": 1
+    },
+    "radialMenu": {
+      "deadzonePx": 28,
+      "radiusPx": 132
     },
     "taskbar": {
       "hideTaskList": 0
@@ -96,10 +100,13 @@ const DEFAULT_CONFIG = {
           "NumLock + F"
         ],
         "pocket_summon": [
-          "NumLock + MButton"
+          "NumLock + V"
         ],
         "pocket_toggle_window": [
           "NumLock + C"
+        ],
+        "radial_menu": [
+          "NumLock + MButton"
         ],
         "reload_script": [
           "NumLock + Ctrl + R"

@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Pokaż pasek pulpitów z ikonami",
     "wheelShowStripHud_desc": "Wyświetlaj zwarty pasek pulpitów z ikonami aplikacji zamiast pojedynczej cyfry OSD.",
     "wheelSkipEmpty": "Pomijaj puste pulpity",
-    "wheelSkipEmpty_desc": "Podczas przewijania przeskakuj pulpity bez otwartych okien."
+    "wheelSkipEmpty_desc": "Podczas przewijania przeskakuj pulpity bez otwartych okien.",
+    "act_radial_menu": "Menu kołowe pulpitów",
+    "act_radial_menu_desc": "Przytrzymaj, przesuń kursor w stronę wybranego pulpitu i puść, aby przełączyć.",
+    "groupRadialMenu": "Menu kołowe pulpitów",
+    "radialDeadzonePx": "Martwa strefa na środku (px)",
+    "radialDeadzonePx_desc": "Promień od środka menu, w którym puszczenie anuluje zmianę.",
+    "radialRadiusPx": "Promień pierścienia (px)",
+    "radialRadiusPx_desc": "Zewnętrzny promień menu kołowego wokół kursora."
   }
 });

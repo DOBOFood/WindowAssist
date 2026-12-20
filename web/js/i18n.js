@@ -258,7 +258,15 @@ const I18N = {
     wheelShowStripHud: "Показывать полоску столов с иконками",
     wheelShowStripHud_desc: "Компактная полоска рабочих столов с иконками приложений вместо одиночной цифры OSD.",
     wheelSkipEmpty: "Пропускать пустые столы",
-    wheelSkipEmpty_desc: "При прокрутке колесом перепрыгивать через столы без открытых окон."
+    wheelSkipEmpty_desc: "При прокрутке колесом перепрыгивать через столы без открытых окон.",
+
+    act_radial_menu: "Радиальное меню столов",
+    act_radial_menu_desc: "Зажмите, дёрните курсор в сторону нужного стола и отпустите для мгновенного перехода.",
+    groupRadialMenu: "Радиальное меню столов",
+    radialDeadzonePx: "Мёртвая зона в центре (px)",
+    radialDeadzonePx_desc: "Радиус от центра меню, внутри которого отпускание клавиши отменяет переключение.",
+    radialRadiusPx: "Радиус кольца (px)",
+    radialRadiusPx_desc: "Внешний радиус радиального меню рабочих столов вокруг курсора."
   },
 
   en: {
@@ -520,7 +528,15 @@ const I18N = {
     wheelShowStripHud: "Show icon strip HUD",
     wheelShowStripHud_desc: "Show a compact strip of workspaces with app icons instead of a single OSD digit.",
     wheelSkipEmpty: "Skip empty workspaces",
-    wheelSkipEmpty_desc: "Jump over workspaces that have no open windows when scrolling."
+    wheelSkipEmpty_desc: "Jump over workspaces that have no open windows when scrolling.",
+
+    act_radial_menu: "Workspace radial menu",
+    act_radial_menu_desc: "Hold, flick the cursor toward a workspace sector, and release to switch instantly.",
+    groupRadialMenu: "Radial Workspace Menu",
+    radialDeadzonePx: "Center deadzone (px)",
+    radialDeadzonePx_desc: "Radius from the menu center where releasing cancels the switch.",
+    radialRadiusPx: "Ring radius (px)",
+    radialRadiusPx_desc: "Outer radius of the workspace radial menu around the cursor."
   }
 };
 

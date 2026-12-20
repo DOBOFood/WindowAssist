@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Mostra barra con icone",
     "wheelShowStripHud_desc": "Mostra una barra compatta dei desktop con le icone delle app al posto di una singola cifra OSD.",
     "wheelSkipEmpty": "Salta desktop vuoti",
-    "wheelSkipEmpty_desc": "Salta i desktop senza finestre aperte durante lo scorrimento."
+    "wheelSkipEmpty_desc": "Salta i desktop senza finestre aperte durante lo scorrimento.",
+    "act_radial_menu": "Menu radiale dei desktop",
+    "act_radial_menu_desc": "Tieni premuto, muovi il cursore verso un settore e rilascia per cambiare subito.",
+    "groupRadialMenu": "Menu radiale dei desktop",
+    "radialDeadzonePx": "Zona morta centrale (px)",
+    "radialDeadzonePx_desc": "Raggio dal centro entro il quale il rilascio annulla il cambio.",
+    "radialRadiusPx": "Raggio dell’anello (px)",
+    "radialRadiusPx_desc": "Raggio esterno del menu radiale attorno al cursore."
   }
 });

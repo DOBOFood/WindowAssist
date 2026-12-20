@@ -48,6 +48,7 @@ class App {
         ReleaseCursorClip()
         
         OverviewController.Close()
+        RadialMenu.Shutdown()
         WheelSwitcher.Shutdown()
         CaptureEngine.Shutdown()
         OsdRenderer.Shutdown()

@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Mostrar barra de ícones",
     "wheelShowStripHud_desc": "Exibir uma barra compacta de áreas de trabalho com ícones dos apps em vez de um único dígito OSD.",
     "wheelSkipEmpty": "Pular áreas de trabalho vazias",
-    "wheelSkipEmpty_desc": "Ignorar áreas sem janelas abertas ao rolar."
+    "wheelSkipEmpty_desc": "Ignorar áreas sem janelas abertas ao rolar.",
+    "act_radial_menu": "Menu radial de áreas de trabalho",
+    "act_radial_menu_desc": "Segure, mova o cursor até um setor e solte para trocar instantaneamente.",
+    "groupRadialMenu": "Menu radial de áreas de trabalho",
+    "radialDeadzonePx": "Zona morta central (px)",
+    "radialDeadzonePx_desc": "Raio central em que soltar cancela a troca.",
+    "radialRadiusPx": "Raio do anel (px)",
+    "radialRadiusPx_desc": "Raio externo do menu radial ao redor do cursor."
   }
 });

@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Mostrar barra con iconos",
     "wheelShowStripHud_desc": "Muestra una barra compacta de escritorios con iconos de aplicaciones en lugar de un solo dígito OSD.",
     "wheelSkipEmpty": "Omitir escritorios vacíos",
-    "wheelSkipEmpty_desc": "Saltar los escritorios sin ventanas abiertas al desplazarse con la rueda."
+    "wheelSkipEmpty_desc": "Saltar los escritorios sin ventanas abiertas al desplazarse con la rueda.",
+    "act_radial_menu": "Menú radial de escritorios",
+    "act_radial_menu_desc": "Mantén pulsado, desliza el cursor hacia el sector deseado y suelta para cambiar al instante.",
+    "groupRadialMenu": "Menú radial de escritorios",
+    "radialDeadzonePx": "Zona muerta central (px)",
+    "radialDeadzonePx_desc": "Radio desde el centro donde soltar cancela el cambio.",
+    "radialRadiusPx": "Radio del anillo (px)",
+    "radialRadiusPx_desc": "Radio exterior del menú radial alrededor del cursor."
   }
 });

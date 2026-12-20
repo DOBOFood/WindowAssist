@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 
 class ConfigManager {
-    static SchemaVersion := 3
+    static SchemaVersion := 4
     static configPath := A_ScriptDir "\config.json"
     static configData := Map()
 
@@ -46,8 +46,9 @@ class ConfigManager {
                         "overview_toggle", ["NumLock + Tab", "NumLock + Space"],
                         "panic_key", ["NumLock + Insert"],
                         "pocket_cycle", ["NumLock + F"],
-                        "pocket_summon", ["NumLock + MButton"],
+                        "pocket_summon", ["NumLock + V"],
                         "pocket_toggle_window", ["NumLock + C"],
+                        "radial_menu", ["NumLock + MButton"],
                         "reload_script", ["NumLock + Ctrl + R"],
                         "window_close", ["NumLock + Q"],
                         "window_minimize", ["NumLock + A"],
@@ -120,6 +121,10 @@ class ConfigManager {
                     "deferUntilRelease", true,
                     "showStripHud", true,
                     "skipEmpty", false
+                ),
+                "radialMenu", Map(
+                    "deadzonePx", 28,
+                    "radiusPx", 132
                 )
             ),
             "appearance", Map(
@@ -222,11 +227,46 @@ class ConfigManager {
         if (version < 3 && this._MigrateSnapSetting(config))
             changed := true
 
+        if (version < 4 && this._MigrateRadialMenuDefault(config))
+            changed := true
+
         if (!config.Has("configVersion") || version != this.SchemaVersion) {
             config["configVersion"] := this.SchemaVersion
             changed := true
         }
 
+        return changed
+    }
+
+    static _MigrateRadialMenuDefault(config) {
+        if (!config.Has("hotkeys") || !(config["hotkeys"] is Map))
+            return false
+        hotkeys := config["hotkeys"]
+        if (!hotkeys.Has("profiles") || !(hotkeys["profiles"] is Map))
+            return false
+
+        primaryMods := (hotkeys.Has("primaryModifiers") && hotkeys["primaryModifiers"] is Map)
+            ? hotkeys["primaryModifiers"]
+            : Map()
+
+        changed := false
+        for profileName, profile in hotkeys["profiles"] {
+            if !(profile is Map)
+                continue
+            pm := (primaryMods.Has(profileName) && Trim(String(primaryMods[profileName])) != "")
+                ? Trim(String(primaryMods[profileName]))
+                : "NumLock"
+            oldPocket := [pm " + MButton"]
+            newPocket := [pm " + V"]
+            if (profile.Has("pocket_summon") && this._SameList(profile["pocket_summon"], oldPocket)) {
+                profile["pocket_summon"] := newPocket
+                changed := true
+            }
+            if (!profile.Has("radial_menu")) {
+                profile["radial_menu"] := [pm " + MButton"]
+                changed := true
+            }
+        }
         return changed
     }
 

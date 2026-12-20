@@ -231,6 +231,13 @@ Object.assign(window.I18N, {
     "wheelShowStripHud": "Simge şeridi HUD göster",
     "wheelShowStripHud_desc": "Tek OSD rakamı yerine uygulama simgeli kompakt çalışma alanı şeridi göster.",
     "wheelSkipEmpty": "Boş çalışma alanlarını atla",
-    "wheelSkipEmpty_desc": "Kaydırırken açık penceresi olmayan çalışma alanlarını atla."
+    "wheelSkipEmpty_desc": "Kaydırırken açık penceresi olmayan çalışma alanlarını atla.",
+    "act_radial_menu": "Radyal çalışma alanı menüsü",
+    "act_radial_menu_desc": "Basılı tutun, imleci istediğiniz yöne kaydırıp bırakın.",
+    "groupRadialMenu": "Radyal Çalışma Alanı Menüsü",
+    "radialDeadzonePx": "Merkez ölü bölge (px)",
+    "radialDeadzonePx_desc": "Bırakmanın geçişi iptal ettiği merkez yarıçapı.",
+    "radialRadiusPx": "Halka yarıçapı (px)",
+    "radialRadiusPx_desc": "İmleç etrafındaki radyal menünün dış yarıçapı."
   }
 });
