@@ -76,7 +76,7 @@ const DEFAULT_CONFIG = {
   "hotkeys": {
     "activeProfile": "default",
     "primaryModifiers": {
-      "default": "NumLock"
+      "default": "LAlt"
     },
     "profiles": {
       "default": {
@@ -84,130 +84,129 @@ const DEFAULT_CONFIG = {
           "Alt + Tab"
         ],
         "move_window_prefix": [
-          "NumLock + Shift"
+          "LAlt + Shift"
         ],
         "open_settings": [
-          "NumLock + I"
+          "LAlt + I"
         ],
         "overview_toggle": [
-          "NumLock + Tab",
-          "NumLock + Space"
+          "LAlt + Space"
         ],
         "panic_key": [
-          "NumLock + Insert"
+          "LAlt + Insert"
         ],
         "pocket_cycle": [
-          "NumLock + F"
+          "LAlt + F"
         ],
         "pocket_summon": [
-          "NumLock + V"
+          "LAlt + V"
         ],
         "pocket_toggle_window": [
-          "NumLock + C"
+          "LAlt + C"
         ],
         "radial_menu": [
-          "NumLock + MButton"
+          "LAlt + MButton"
         ],
         "reload_script": [
-          "NumLock + Ctrl + R"
+          "LAlt + Ctrl + R"
         ],
         "window_close": [
-          "NumLock + Q"
+          "LAlt + Q"
         ],
         "window_minimize": [
-          "NumLock + A"
+          "LAlt + A"
         ],
         "window_mouse_modifier": [
-          "NumLock"
+          "LAlt"
         ],
         "window_move_down": [
-          "NumLock + Down"
+          "LAlt + Down"
         ],
         "window_move_left": [
-          "NumLock + Left"
+          "LAlt + Left"
         ],
         "window_move_right": [
-          "NumLock + Right"
+          "LAlt + Right"
         ],
         "window_move_up": [
-          "NumLock + Up"
+          "LAlt + Up"
         ],
         "window_pin": [
-          "NumLock + E"
+          "LAlt + E"
         ],
         "window_resize_narrower": [
-          "NumLock + Alt + Left"
+          "LAlt + Ctrl + Left"
         ],
         "window_resize_shorter": [
-          "NumLock + Alt + Up"
+          "LAlt + Ctrl + Up"
         ],
         "window_resize_taller": [
-          "NumLock + Alt + Down"
+          "LAlt + Ctrl + Down"
         ],
         "window_resize_wider": [
-          "NumLock + Alt + Right"
+          "LAlt + Ctrl + Right"
         ],
         "workspace_move_1": [
-          "NumLock + Shift + 1"
+          "LAlt + Shift + 1"
         ],
         "workspace_move_2": [
-          "NumLock + Shift + 2"
+          "LAlt + Shift + 2"
         ],
         "workspace_move_3": [
-          "NumLock + Shift + 3"
+          "LAlt + Shift + 3"
         ],
         "workspace_move_4": [
-          "NumLock + Shift + 4"
+          "LAlt + Shift + 4"
         ],
         "workspace_move_5": [
-          "NumLock + Shift + 5"
+          "LAlt + Shift + 5"
         ],
         "workspace_move_6": [
-          "NumLock + Shift + 6"
+          "LAlt + Shift + 6"
         ],
         "workspace_move_7": [
-          "NumLock + Shift + 7"
+          "LAlt + Shift + 7"
         ],
         "workspace_move_8": [
-          "NumLock + Shift + 8"
+          "LAlt + Shift + 8"
         ],
         "workspace_move_9": [
-          "NumLock + Shift + 9"
+          "LAlt + Shift + 9"
         ],
         "workspace_next": [
-          "NumLock + X",
-          "NumLock + WheelDown"
+          "LAlt + X",
+          "LAlt + WheelDown"
         ],
         "workspace_prev": [
-          "NumLock + Z",
-          "NumLock + WheelUp"
+          "LAlt + Z",
+          "LAlt + WheelUp"
         ],
         "workspace_switch_1": [
-          "NumLock + 1"
+          "LAlt + 1"
         ],
         "workspace_switch_2": [
-          "NumLock + 2"
+          "LAlt + 2"
         ],
         "workspace_switch_3": [
-          "NumLock + 3"
+          "LAlt + 3"
         ],
         "workspace_switch_4": [
-          "NumLock + 4"
+          "LAlt + 4"
         ],
         "workspace_switch_5": [
-          "NumLock + 5"
+          "LAlt + 5"
         ],
         "workspace_switch_6": [
-          "NumLock + 6"
+          "LAlt + 6"
         ],
         "workspace_switch_7": [
-          "NumLock + 7"
+          "LAlt + 7"
         ],
         "workspace_switch_8": [
-          "NumLock + 8"
+          "LAlt + 8"
         ],
         "workspace_switch_9": [
-          "NumLock + 9"
+          "LAlt + 9"
         ]
       }
     }

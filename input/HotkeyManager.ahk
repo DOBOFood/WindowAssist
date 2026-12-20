@@ -71,14 +71,14 @@ MinimizeActiveWindow() {
 class HotkeyManager {
     static activeBinds := []
     static activePrefixHooks := []
-    static currentModifiers := ["NumLock + Shift"]
+    static currentModifiers := ["LAlt + Shift"]
     static isRecording := false
 
-    static CreateModifierCondition(hasCtrl, hasShift, hasAlt, hasWin, allowMovePrefix := false) {
+    static CreateModifierCondition(hasCtrl, hasShift, hasAlt, hasWin, allowMovePrefix := false, ignoreLAlt := false) {
         return (*) => (
             (hasCtrl ? GetKeyState("Ctrl", "P") : !GetKeyState("Ctrl", "P")) &&
             (hasShift ? GetKeyState("Shift", "P") : (!GetKeyState("Shift", "P") || (allowMovePrefix && HotkeyManager.IsMovePrefixActive()))) &&
-            (hasAlt ? GetKeyState("Alt", "P") : !GetKeyState("Alt", "P")) &&
+            (ignoreLAlt ? !GetKeyState("RAlt", "P") : (hasAlt ? GetKeyState("Alt", "P") : !GetKeyState("Alt", "P"))) &&
             (hasWin ? (GetKeyState("LWin", "P") || GetKeyState("RWin", "P")) : (!GetKeyState("LWin", "P") && !GetKeyState("RWin", "P")))
         )
     }
@@ -148,7 +148,7 @@ class HotkeyManager {
             if (mod != "")
                 return mod
         }
-        return "NumLock"
+        return "LAlt"
     }
 
     static IsPrimaryModifierDown() {
@@ -221,6 +221,7 @@ class HotkeyManager {
                 switch p, false {
                     case "Ctrl", "Control": mods .= "^"
                     case "Alt": mods .= "!"
+                    case "LAlt": mods .= "<!"
                     case "Shift": mods .= "+"
                     case "Win": mods .= "#"
                 }
@@ -335,7 +336,7 @@ class HotkeyManager {
             }
         }
         if (mouseMods.Length == 0)
-            mouseMods := ["NumLock"]
+            mouseMods := [this.GetPrimaryModifier(profileName)]
 
         for mMod in mouseMods {
             moveSc := Trim(mMod) " + LButton"
@@ -461,6 +462,7 @@ class HotkeyManager {
         hasShift := false
         hasCtrl := false
         hasAlt := false
+        hasLAlt := false
         hasWin := false
         otherPrefix := ""
         key := clean[clean.Length]
@@ -472,6 +474,7 @@ class HotkeyManager {
                 case "Shift": hasShift := true
                 case "Ctrl", "Control": hasCtrl := true
                 case "Alt": hasAlt := true
+                case "LAlt": hasLAlt := true
                 case "Win": hasWin := true
                 default: otherPrefix := p
             }
@@ -479,7 +482,7 @@ class HotkeyManager {
 
         ; Custom dual-key combos (e.g. "Tab + Win")
         if (otherPrefix != "") {
-            cond := this.CreateModifierCondition(hasCtrl, hasShift, hasAlt, hasWin, allowMovePrefix)
+            cond := this.CreateModifierCondition(hasCtrl, hasShift, hasAlt || hasLAlt, hasWin, allowMovePrefix)
             if (key = "Win")
                 return [
                     Map("key", otherPrefix " & LWin", "cond", cond),
@@ -507,8 +510,19 @@ class HotkeyManager {
         ; Combinations using NumLock as a custom prefix key
         if (hasNumLock) {
             ahkKey := (StrLen(key) == 1) ? StrLower(key) : key
-            cond := this.CreateModifierCondition(hasCtrl, hasShift, hasAlt, hasWin, allowMovePrefix)
+            cond := this.CreateModifierCondition(hasCtrl, hasShift, hasAlt || hasLAlt, hasWin, allowMovePrefix)
             return [Map("key", "NumLock & " ahkKey, "cond", cond)]
+        }
+
+        ; Left Alt combinations (keeps Right Alt / AltGr untouched)
+        if (hasLAlt) {
+            ahkKey := (StrLen(key) == 1) ? StrLower(key) : key
+            if (allowMovePrefix && !hasShift && !hasCtrl && !hasWin && !hasAlt) {
+                cond := this.CreateModifierCondition(false, false, false, false, true, true)
+                return [Map("key", "*<!" ahkKey, "cond", cond)]
+            }
+            mods := (hasWin ? "#" : "") (hasCtrl ? "^" : "") "<!" (hasShift ? "+" : "")
+            return [Map("key", mods ahkKey, "cond", 0)]
         }
 
         ; Standard modifier combinations (Win, Ctrl, Alt, Shift)

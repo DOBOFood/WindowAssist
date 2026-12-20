@@ -4,7 +4,7 @@ class MouseHook {
     static dummy() => true
 }
 
-#HotIf !GetKeyState("NumLock", "P")
+#HotIf !HotkeyManager.IsPrimaryModifierDown()
 ~LButton:: {
     global lastTaskbarClickTime
     CoordMode("Mouse", "Screen")

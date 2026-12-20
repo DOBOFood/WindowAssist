@@ -350,10 +350,11 @@ defaultBinds := defaults["hotkeys"]["profiles"]["default"]
 for actionKey in keyboardActions
     AssertTrue("default binding " actionKey, defaultBinds.Has(actionKey) && defaultBinds[actionKey].Length > 0)
 
-AssertEq("move left default", JSON.Dump(defaultBinds["window_move_left"]), '["NumLock + Left"]')
-AssertEq("move down default", JSON.Dump(defaultBinds["window_move_down"]), '["NumLock + Down"]')
-AssertEq("resize wider default", JSON.Dump(defaultBinds["window_resize_wider"]), '["NumLock + Alt + Right"]')
-AssertEq("resize shorter default", JSON.Dump(defaultBinds["window_resize_shorter"]), '["NumLock + Alt + Up"]')
+AssertEq("overview toggle default", JSON.Dump(defaultBinds["overview_toggle"]), '["LAlt + Space"]')
+AssertEq("move left default", JSON.Dump(defaultBinds["window_move_left"]), '["LAlt + Left"]')
+AssertEq("move down default", JSON.Dump(defaultBinds["window_move_down"]), '["LAlt + Down"]')
+AssertEq("resize wider default", JSON.Dump(defaultBinds["window_resize_wider"]), '["LAlt + Ctrl + Right"]')
+AssertEq("resize shorter default", JSON.Dump(defaultBinds["window_resize_shorter"]), '["LAlt + Ctrl + Up"]')
 
 settingsJs := FileRead(A_ScriptDir "\..\web\js\settings.js", "UTF-8")
 for actionKey in keyboardActions
@@ -525,7 +526,7 @@ AssertEq("overview design default is default", defaultsAll["appearance"]["overvi
 AssertEq("overview cornerRadius default is 12", defaultsAll["appearance"]["overview"]["cornerRadius"], 12)
 AssertEq("overview bgColor default is #000000", defaultsAll["appearance"]["overview"]["backgroundColor"], "#000000")
 AssertEq("overview bgOpacity default is 50", defaultsAll["appearance"]["overview"]["backgroundOpacity"], 50)
-AssertEq("primaryModifiers default is NumLock", defaultsAll["hotkeys"]["primaryModifiers"]["default"], "NumLock")
+AssertEq("primaryModifiers default is LAlt", defaultsAll["hotkeys"]["primaryModifiers"]["default"], "LAlt")
 
 OsdRenderer.EnsureGdiPlus()
 pinLayout := OsdRenderer.ComputeLayout("__PINNED__", osdDef, 96)
@@ -587,7 +588,7 @@ if nodeFound {
 ; ------------------------------------------------------- Alt+Tab pending MRU
 
 ConfigManager.configData := Map()
-AssertEq("primary modifier defaults to NumLock", HotkeyManager.GetPrimaryModifier(), "NumLock")
+AssertEq("primary modifier defaults to LAlt", HotkeyManager.GetPrimaryModifier(), "LAlt")
 ConfigManager.configData := Map(
     "hotkeys", Map(
         "activeProfile", "custom",
@@ -759,8 +760,8 @@ for key in ["groupWheelSwitch", "wheelDeferUntilRelease", "wheelDeferUntilReleas
 ; ----------------------------------------------------- RadialMenu & Schema v4
 
 AssertEq("schema version is 4", ConfigManager.SchemaVersion, 4)
-AssertEq("default radial_menu bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["radial_menu"]), '["NumLock + MButton"]')
-AssertEq("default pocket_summon bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["pocket_summon"]), '["NumLock + V"]')
+AssertEq("default radial_menu bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["radial_menu"]), '["LAlt + MButton"]')
+AssertEq("default pocket_summon bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["pocket_summon"]), '["LAlt + V"]')
 AssertEq("default radial deadzone", defaults["general"]["radialMenu"]["deadzonePx"], 28)
 AssertEq("default radial radius", defaults["general"]["radialMenu"]["radiusPx"], 132)
 
@@ -822,6 +823,28 @@ AssertTrue("radial center unclamped flag", !cl3.clamped)
 
 ; ExtractTriggerKey
 AssertEq("extract trigger NumLock & MButton", RadialMenu.ExtractTriggerKey("NumLock & MButton"), "MButton")
+AssertEq("extract trigger <!MButton", RadialMenu.ExtractTriggerKey("<!MButton"), "MButton")
+
+; ParseShortcutString with LAlt
+d1 := HotkeyManager.ParseShortcutString("LAlt + 1", false)
+AssertEq("parse LAlt + 1 key", d1[1]["key"], "<!1")
+AssertEq("parse LAlt + 1 cond is unconditional", d1[1]["cond"], 0)
+d2 := HotkeyManager.ParseShortcutString("LAlt + 1", true)
+AssertEq("parse LAlt + 1 move-prefix key", d2[1]["key"], "*<!1")
+AssertTrue("parse LAlt + 1 move-prefix has cond", d2[1]["cond"] != 0)
+d3 := HotkeyManager.ParseShortcutString("LAlt + WheelUp", true)
+AssertEq("parse LAlt + WheelUp move-prefix key", d3[1]["key"], "*<!WheelUp")
+AssertTrue("parse LAlt + WheelUp move-prefix has cond", d3[1]["cond"] != 0)
+d4 := HotkeyManager.ParseShortcutString("LAlt + Shift + 1", false)
+AssertEq("parse LAlt + Shift + 1 key", d4[1]["key"], "<!+1")
+d5 := HotkeyManager.ParseShortcutString("LAlt + Ctrl + Right", false)
+AssertEq("parse LAlt + Ctrl + Right key", d5[1]["key"], "^<!Right")
+d6 := HotkeyManager.ParseShortcutString("LAlt + LButton", false)
+AssertEq("parse LAlt + LButton key", d6[1]["key"], "<!LButton")
+d7 := HotkeyManager.ParseShortcutString("LAlt + Space", false)
+AssertEq("parse LAlt + Space key", d7[1]["key"], "<!Space")
+d8 := HotkeyManager.ParseShortcutString("Alt + Tab", false)
+AssertEq("parse Alt + Tab stays !Tab", d8[1]["key"], "!Tab")
 AssertEq("extract trigger ^!MButton", RadialMenu.ExtractTriggerKey("^!MButton"), "MButton")
 AssertEq("extract trigger ~*XButton1", RadialMenu.ExtractTriggerKey("~*XButton1"), "XButton1")
 AssertEq("extract trigger F4", RadialMenu.ExtractTriggerKey("F4"), "F4")

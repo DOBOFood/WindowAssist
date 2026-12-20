@@ -791,13 +791,13 @@ function resetActiveTab() {
     const activeProf = currentConfig.hotkeys.activeProfile || "default";
     const defProf = window.DEFAULT_CONFIG.hotkeys.profiles["default"];
     currentConfig.hotkeys.profiles[activeProf] = JSON.parse(JSON.stringify(defProf));
-    setPrimaryModifierValue(activeProf, "NumLock");
+    setPrimaryModifierValue(activeProf, "LAlt");
     saveConfigToStorage();
     renderPrimaryModifierBar();
     renderHotkeysList();
     sendToAhk("APPLY_PRIMARY_MODIFIER", {
       profile: activeProf,
-      primaryModifier: "NumLock",
+      primaryModifier: "LAlt",
       binds: currentConfig.hotkeys.profiles[activeProf]
     });
   }
@@ -847,7 +847,7 @@ function syncProfileSelect() {
 function getPrimaryModifier(profName) {
   const active = profName || getActiveProfileName();
   const map = currentConfig.hotkeys && currentConfig.hotkeys.primaryModifiers;
-  return (map && map[active]) ? map[active] : "NumLock";
+  return (map && map[active]) ? map[active] : "LAlt";
 }
 
 function setPrimaryModifierValue(profName, mod) {
@@ -960,7 +960,7 @@ function startPrimaryModifierRecording() {
 }
 
 function resetPrimaryModifier() {
-  applyPrimaryModifier("NumLock");
+  applyPrimaryModifier("LAlt");
 }
 
 function renderPrimaryModifierBar() {
@@ -969,7 +969,7 @@ function renderPrimaryModifierBar() {
 
   const currentMod = getPrimaryModifier();
   const isRecording = recordingTarget && recordingTarget.actionKey === "__PRIMARY_MODIFIER__";
-  const isModified = normalizeModToken(currentMod) !== "numlock";
+  const isModified = normalizeModToken(currentMod) !== "lalt";
 
   if (isRecording) {
     container.innerHTML = `<div class="recording-chip">
@@ -1007,13 +1007,13 @@ function addNewProfile() {
   const defBinds = window.DEFAULT_CONFIG.hotkeys.profiles["default"] || {};
   const initialBinds = JSON.parse(JSON.stringify(defBinds));
   currentConfig.hotkeys.profiles[cleanName] = initialBinds;
-  setPrimaryModifierValue(cleanName, "NumLock");
+  setPrimaryModifierValue(cleanName, "LAlt");
   currentConfig.hotkeys.activeProfile = cleanName;
   saveConfigToStorage();
   syncProfileSelect();
   renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("SAVE_KEYBIND_PROFILE", { profile: cleanName, binds: initialBinds, primaryModifier: "NumLock" });
+  sendToAhk("SAVE_KEYBIND_PROFILE", { profile: cleanName, binds: initialBinds, primaryModifier: "LAlt" });
 }
 
 function renameProfile() {
@@ -1297,12 +1297,23 @@ function commitRecordedKey(shortcutString) {
   sendToAhk("STOP_KEY_RECORDING", {});
 }
 
+function shouldUseLeftAltToken() {
+  if (!recordingTarget) return false;
+  if (recordingTarget.actionKey === "__PRIMARY_MODIFIER__" || recordingTarget.actionKey === "window_mouse_modifier") {
+    return true;
+  }
+  return normalizeModToken(getPrimaryModifier()) === "lalt";
+}
+
 function normalizeWebKeyToAhk(e) {
   if (e.key === "NumLock" || e.code === "NumLock") return "NumLock";
   if (e.key === "CapsLock" || e.code === "CapsLock") return "CapsLock";
   if (e.key === "ScrollLock" || e.code === "ScrollLock") return "ScrollLock";
   if (e.key === "Control" || e.key === "Ctrl") return "Ctrl";
-  if (e.key === "Alt") return "Alt";
+  if (e.key === "Alt") {
+    if (e.code === "AltLeft" && shouldUseLeftAltToken()) return "LAlt";
+    return "Alt";
+  }
   if (e.key === "Shift") return "Shift";
   if (e.key === "Meta") return "Win";
 
@@ -1374,7 +1385,7 @@ window.addEventListener("mousedown", (e) => {
   const parts = [];
   if (heldCustomModifier) parts.push(heldCustomModifier);
   if (e.ctrlKey) parts.push("Ctrl");
-  if (e.altKey) parts.push("Alt");
+  if (e.altKey && normalizeModToken(heldCustomModifier) !== "lalt") parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
   if (e.metaKey) parts.push("Win");
 
@@ -1396,7 +1407,7 @@ window.addEventListener("wheel", (e) => {
   const parts = [];
   if (heldCustomModifier) parts.push(heldCustomModifier);
   if (e.ctrlKey) parts.push("Ctrl");
-  if (e.altKey) parts.push("Alt");
+  if (e.altKey && normalizeModToken(heldCustomModifier) !== "lalt") parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
   if (e.metaKey) parts.push("Win");
 
@@ -1425,11 +1436,11 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (recordingTarget.actionKey === "window_mouse_modifier") {
-    if (keyName === "NumLock" || isStandardModifierKey(keyName) || normalizeModToken(keyName) === normalizeModToken(getPrimaryModifier())) {
+    if (keyName === "NumLock" || keyName === "LAlt" || isStandardModifierKey(keyName) || normalizeModToken(keyName) === normalizeModToken(getPrimaryModifier())) {
       const parts = [];
       if (heldCustomModifier && normalizeModToken(heldCustomModifier) !== normalizeModToken(keyName)) parts.push(heldCustomModifier);
       if (e.ctrlKey && keyName !== "Ctrl") parts.push("Ctrl");
-      if (e.altKey && keyName !== "Alt") parts.push("Alt");
+      if (e.altKey && keyName !== "Alt" && keyName !== "LAlt") parts.push("Alt");
       if (e.shiftKey && keyName !== "Shift") parts.push("Shift");
       if (e.metaKey && keyName !== "Win") parts.push("Win");
       parts.push(keyName);
@@ -1457,7 +1468,7 @@ window.addEventListener("keydown", (e) => {
     parts.push(heldCustomModifier);
   }
   if (e.ctrlKey) parts.push("Ctrl");
-  if (e.altKey) parts.push("Alt");
+  if (e.altKey && normalizeModToken(heldCustomModifier) !== "lalt") parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
   if (e.metaKey) parts.push("Win");
 
