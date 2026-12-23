@@ -33,7 +33,9 @@ class RadialMenu {
     }
 
     static HitTest(dx, dy, wsCount, deadzonePx) {
-        n := Min(8, Integer(wsCount))
+        if (wsCount < 1)
+            return 0
+        n := Min(9, Integer(wsCount))
         if (n < 1)
             return 0
         if ((dx * dx + dy * dy) < (deadzonePx * deadzonePx))
@@ -111,7 +113,8 @@ class RadialMenu {
             DllCall("user32\SetCursorPos", "int", pos.x, "int", pos.y)
 
         maxWs := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 6
-        wsCount := Min(8, Max(1, Integer(maxWs)))
+        radialMax := OsdRenderer.ClampInt(ConfigManager.Get("general.radialMenu.maxWorkspaces", 8), 1, 9, 8)
+        wsCount := Min(radialMax, Max(1, Integer(maxWs)))
 
         this._ClearIconCache()
         this.monIdx := monIdx
@@ -279,8 +282,8 @@ class RadialMenu {
         dstX := Round(this.centerX - size / 2.0)
         dstY := Round(this.centerY - size / 2.0)
 
-        style := OsdRenderer.ResolveStyle()
-        accentHex := OsdRenderer.NormalizeHex(ConfigManager.Get("appearance.colors.workspaceBorderHover", "#0078D7"), "#0078D7")
+        style := OsdRenderer.ResolveRadialStyle()
+        fillFactor := style.fillFactor
         n := this.wsCount
         sweep := 360.0 / n
         gapDeg := (n > 1) ? 2.4 : 0.0
@@ -308,18 +311,16 @@ class RadialMenu {
         if (pFam)
             DllCall("gdiplus\GdipCreateFont", "ptr", pFam, "float", Max(14.0, 19.0 * scale), "int", 1, "int", 2, "ptr*", &pBigFont)
         pFgBrush := 0
-        DllCall("gdiplus\GdipCreateSolidFill", "uint", OsdRenderer.HexToArgb(style.textColor, 250), "ptr*", &pFgBrush)
+        DllCall("gdiplus\GdipCreateSolidFill", "uint", OsdRenderer.HexToArgb(style.textColor, 255), "ptr*", &pFgBrush)
         pDimBrush := 0
-        DllCall("gdiplus\GdipCreateSolidFill", "uint", OsdRenderer.HexToArgb(style.textColor, 125), "ptr*", &pDimBrush)
+        DllCall("gdiplus\GdipCreateSolidFill", "uint", OsdRenderer.HexToArgb(style.textColor, 135), "ptr*", &pDimBrush)
 
-        baseAlpha := Min(240, Max(170, style.bgAlpha))
         pi := 3.141592653589793
 
         for sector in this.sectors {
             wsNum := sector.ws
             isHovered := (wsNum == this.hoveredWs)
             isOrigin := (wsNum == this.originWs)
-            hasApps := (sector.hwnds.Length > 0)
 
             startDeg := -90.0 + (wsNum - 1) * sweep - sweep / 2.0 + gapDeg / 2.0
             arcSweep := sweep - gapDeg
@@ -336,19 +337,22 @@ class RadialMenu {
                     DllCall("gdiplus\GdipClosePathFigure", "ptr", pPath)
                 }
 
-                fillArgb := isHovered
-                    ? OsdRenderer.HexToArgb(accentHex, 175)
-                    : (hasApps ? OsdRenderer.HexToArgb(style.bgColor, baseAlpha) : OsdRenderer.HexToArgb(style.bgColor, Max(120, baseAlpha - 55)))
-                pFill := 0
-                DllCall("gdiplus\GdipCreateSolidFill", "uint", fillArgb, "ptr*", &pFill)
-                if (pFill) {
-                    DllCall("gdiplus\GdipFillPath", "ptr", pGraphics, "ptr", pFill, "ptr", pPath)
-                    DllCall("gdiplus\GdipDeleteBrush", "ptr", pFill)
+                fillAlpha := Round(255 * fillFactor)
+                if (fillAlpha > 0) {
+                    fillArgb := isHovered
+                        ? OsdRenderer.HexToArgb(style.accentColor, fillAlpha)
+                        : OsdRenderer.HexToArgb(style.bgColor, fillAlpha)
+                    pFill := 0
+                    DllCall("gdiplus\GdipCreateSolidFill", "uint", fillArgb, "ptr*", &pFill)
+                    if (pFill) {
+                        DllCall("gdiplus\GdipFillPath", "ptr", pGraphics, "ptr", pFill, "ptr", pPath)
+                        DllCall("gdiplus\GdipDeleteBrush", "ptr", pFill)
+                    }
                 }
 
                 borderArgb := isHovered
-                    ? OsdRenderer.HexToArgb(accentHex, 255)
-                    : (isOrigin ? OsdRenderer.HexToArgb(accentHex, 190) : OsdRenderer.HexToArgb(style.borderColor, 200))
+                    ? OsdRenderer.HexToArgb(style.accentColor, 255)
+                    : (isOrigin ? OsdRenderer.HexToArgb(style.accentColor, 255) : OsdRenderer.HexToArgb(style.borderColor, 255))
                 borderW := isHovered ? Max(2.0, 2.5 * scale) : (isOrigin ? Max(1.5, 1.8 * scale) : Max(1.0, 1.0 * scale))
                 pPen := 0
                 DllCall("gdiplus\GdipCreatePen1", "uint", borderArgb, "float", borderW, "int", 2, "ptr*", &pPen)
@@ -376,11 +380,14 @@ class RadialMenu {
                     bSize := 14 * scale
                     bx := iconX + iconSize - bSize * 0.55
                     by := iconY - bSize * 0.25
-                    pBadgeBg := 0
-                    DllCall("gdiplus\GdipCreateSolidFill", "uint", isHovered ? 0xE6000000 : OsdRenderer.HexToArgb(style.bgColor, 225), "ptr*", &pBadgeBg)
-                    if (pBadgeBg) {
-                        DllCall("gdiplus\GdipFillEllipse", "ptr", pGraphics, "ptr", pBadgeBg, "float", bx, "float", by, "float", bSize, "float", bSize)
-                        DllCall("gdiplus\GdipDeleteBrush", "ptr", pBadgeBg)
+                    badgeAlpha := Round(255 * fillFactor)
+                    if (badgeAlpha > 0) {
+                        pBadgeBg := 0
+                        DllCall("gdiplus\GdipCreateSolidFill", "uint", isHovered ? OsdRenderer.HexToArgb("#000000", badgeAlpha) : OsdRenderer.HexToArgb(style.bgColor, badgeAlpha), "ptr*", &pBadgeBg)
+                        if (pBadgeBg) {
+                            DllCall("gdiplus\GdipFillEllipse", "ptr", pGraphics, "ptr", pBadgeBg, "float", bx, "float", by, "float", bSize, "float", bSize)
+                            DllCall("gdiplus\GdipDeleteBrush", "ptr", pBadgeBg)
+                        }
                     }
                     bRect := Buffer(16, 0)
                     NumPut("float", bx, "float", by, "float", bSize, "float", bSize, bRect)
@@ -412,14 +419,17 @@ class RadialMenu {
 
         ; Center hub circle
         hubR := Max(12.0, innerR - 4.0 * scale)
-        pHubBg := 0
-        DllCall("gdiplus\GdipCreateSolidFill", "uint", OsdRenderer.HexToArgb(style.bgColor, 225), "ptr*", &pHubBg)
-        if (pHubBg) {
-            DllCall("gdiplus\GdipFillEllipse", "ptr", pGraphics, "ptr", pHubBg, "float", cx - hubR, "float", cy - hubR, "float", hubR * 2.0, "float", hubR * 2.0)
-            DllCall("gdiplus\GdipDeleteBrush", "ptr", pHubBg)
+        hubAlpha := Round(255 * fillFactor)
+        if (hubAlpha > 0) {
+            pHubBg := 0
+            DllCall("gdiplus\GdipCreateSolidFill", "uint", OsdRenderer.HexToArgb(style.bgColor, hubAlpha), "ptr*", &pHubBg)
+            if (pHubBg) {
+                DllCall("gdiplus\GdipFillEllipse", "ptr", pGraphics, "ptr", pHubBg, "float", cx - hubR, "float", cy - hubR, "float", hubR * 2.0, "float", hubR * 2.0)
+                DllCall("gdiplus\GdipDeleteBrush", "ptr", pHubBg)
+            }
         }
         pHubPen := 0
-        DllCall("gdiplus\GdipCreatePen1", "uint", this.hoveredWs > 0 ? OsdRenderer.HexToArgb(accentHex, 230) : OsdRenderer.HexToArgb(style.borderColor, 180), "float", Max(1.0, 1.5 * scale), "int", 2, "ptr*", &pHubPen)
+        DllCall("gdiplus\GdipCreatePen1", "uint", this.hoveredWs > 0 ? OsdRenderer.HexToArgb(style.accentColor, 255) : OsdRenderer.HexToArgb(style.borderColor, 255), "float", Max(1.0, 1.5 * scale), "int", 2, "ptr*", &pHubPen)
         if (pHubPen) {
             DllCall("gdiplus\GdipDrawEllipse", "ptr", pGraphics, "ptr", pHubPen, "float", cx - hubR, "float", cy - hubR, "float", hubR * 2.0, "float", hubR * 2.0)
             DllCall("gdiplus\GdipDeletePen", "ptr", pHubPen)
@@ -454,8 +464,9 @@ class RadialMenu {
             sz := Buffer(8, 0)
             NumPut("int", size, "int", size, sz)
             ptSrc := Buffer(8, 0)
+            masterAlpha := OsdRenderer.ClampInt(style.bgAlpha, 0, 255, 255)
             blend := Buffer(4, 0)
-            NumPut("uchar", 0, "uchar", 0, "uchar", 255, "uchar", 1, blend)
+            NumPut("uint", (1 << 24) | (masterAlpha << 16), blend)
 
             DllCall("user32\UpdateLayeredWindow", "ptr", this.radialGui.Hwnd, "ptr", hdcScreen, "ptr", ptDst, "ptr", sz, "ptr", hdcMem, "ptr", ptSrc, "uint", 0, "ptr", blend, "uint", 2)
 

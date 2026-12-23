@@ -87,12 +87,41 @@ function saveConfigToStorage() {
   } catch (e) {}
 }
 
-let currentConfig = loadCachedConfig();
+function normalizeConfigState(cfg) {
+  const next = (cfg && typeof cfg === "object") ? cfg : {};
+  if (!next.hotkeys || typeof next.hotkeys !== "object" || Array.isArray(next.hotkeys)) {
+    next.hotkeys = {};
+  }
+  if (!next.hotkeys.profiles || typeof next.hotkeys.profiles !== "object" || Array.isArray(next.hotkeys.profiles)) {
+    next.hotkeys.profiles = {};
+  }
+  const rawProfile = next.hotkeys.activeProfile;
+  const profileName = (rawProfile === undefined || rawProfile === null || String(rawProfile) === "")
+    ? "default"
+    : String(rawProfile);
+  next.hotkeys.activeProfile = profileName;
+  if (!next.hotkeys.profiles[profileName] || typeof next.hotkeys.profiles[profileName] !== "object") {
+    next.hotkeys.profiles[profileName] = {};
+  }
+  return next;
+}
+
+let currentConfig = normalizeConfigState(loadCachedConfig());
 let currentLang = currentConfig.language || "en";
 let activeTabId = "tab-hotkeys";
 let currentSearchQuery = "";
 let recordingTarget = null; // { actionKey: string }
-let heldCustomModifier = ""; // Tracks NumLock or custom primary modifier during recording
+let heldCustomModifier = ""; // Legacy tracker kept in sync for compatibility
+let recorderHeldTokens = []; // Physical modifier/special tokens currently held while recording
+let hostPressedTokens = new Set(); // Modifiers currently held according to HOST_KEY_EVENT
+let altGraphKeys = new Set(); // Active AltGraph sources during recording
+let hostAltGraphActive = false;
+let recorderDedup = new Map(); // event:canonicalKey -> { time, source }
+const RECORDER_DEDUP_MS = 50;
+let pendingPrimaryCtrl = "";
+let pendingPrimaryCtrlTimer = null;
+let mouseModRecorderTokens = [];
+let mouseModAltGrSeen = false;
 
 const HOTKEY_ACTIONS = [
   { key: "move_window_prefix", group: "sys", i18nTitle: "act_move_window_prefix", i18nDesc: "act_move_window_prefix_desc" },
@@ -140,6 +169,8 @@ const HOTKEY_ACTIONS = [
   { key: "window_resize_narrower", group: "window", i18nTitle: "act_window_resize_narrower", i18nDesc: "act_window_resize_narrower_desc" },
   { key: "window_resize_taller", group: "window", i18nTitle: "act_window_resize_taller", i18nDesc: "act_window_resize_taller_desc" },
   { key: "window_resize_shorter", group: "window", i18nTitle: "act_window_resize_shorter", i18nDesc: "act_window_resize_shorter_desc" },
+  { key: "layer_peeker", group: "window", i18nTitle: "act_layer_peeker", i18nDesc: "act_layer_peeker_desc" },
+  { key: "legacy_peeker", group: "window", i18nTitle: "act_legacy_peeker", i18nDesc: "act_legacy_peeker_desc" },
   { key: "window_mouse_modifier", group: "window", i18nTitle: "act_window_mouse_modifier", i18nDesc: "act_window_mouse_modifier_desc" },
 
   // System
@@ -361,6 +392,11 @@ function syncFormValues() {
     const v = getPropertyByPath(currentConfig, "general.radialMenu.radiusPx");
     elRadRadius.value = (v !== undefined) ? v : 132;
   }
+  const elRadMaxWorkspaces = document.getElementById("gen_radial_maxWorkspaces");
+  if (elRadMaxWorkspaces) {
+    const v = getPropertyByPath(currentConfig, "general.radialMenu.maxWorkspaces");
+    elRadMaxWorkspaces.value = (v !== undefined) ? v : 8;
+  }
 
   const elSafeZone = document.getElementById("gen_wm_safeZone");
   if (elSafeZone) {
@@ -399,6 +435,18 @@ function syncFormValues() {
   updatePocketControlsState();
   renderAppRulesList();
 
+  const elPeekerMode = document.getElementById("gen_peeker_mode");
+  if (elPeekerMode) elPeekerMode.value = getPeekerMode();
+  const elPeekerClick = document.getElementById("gen_peeker_activateByModifierClick");
+  if (elPeekerClick) {
+    elPeekerClick.checked = !!getPropertyByPath(currentConfig, "general.peeker.activateByModifierClick");
+  }
+  const elPeekerHover = document.getElementById("gen_peeker_hoverAutoSelect");
+  if (elPeekerHover) {
+    elPeekerHover.checked = !!getPropertyByPath(currentConfig, "general.peeker.hoverAutoSelect");
+  }
+  updatePeekerControlsState();
+
   const elSettingsTheme = document.getElementById("app_settingsTheme");
   if (elSettingsTheme) {
     const themeVal = getPropertyByPath(currentConfig, "appearance.settingsTheme");
@@ -420,6 +468,21 @@ function syncFormValues() {
   if (elOvBgOpacity) {
     const ovOp = getPropertyByPath(currentConfig, "appearance.overview.backgroundOpacity");
     elOvBgOpacity.value = (ovOp !== undefined) ? ovOp : 50;
+  }
+
+  syncColorControl("appearance.radialMenu.backgroundColor", "col_radial_bgColor", "text_radial_bgColor", "box_radial_bgColor", "#1A1A1A");
+  syncColorControl("appearance.radialMenu.textColor", "col_radial_textColor", "text_radial_textColor", "box_radial_textColor", "#FFFFFF");
+  syncColorControl("appearance.radialMenu.borderColor", "col_radial_borderColor", "text_radial_borderColor", "box_radial_borderColor", "#3D3D3D");
+  syncColorControl("appearance.radialMenu.accentColor", "col_radial_accentColor", "text_radial_accentColor", "box_radial_accentColor", "#0078D7");
+  const elRadialBgOpacity = document.getElementById("app_radial_bgOpacity");
+  if (elRadialBgOpacity) {
+    const radialOp = getPropertyByPath(currentConfig, "appearance.radialMenu.backgroundOpacity");
+    elRadialBgOpacity.value = (radialOp !== undefined) ? radialOp : 94;
+  }
+  const elRadialFillOpacity = document.getElementById("app_radial_fillOpacity");
+  if (elRadialFillOpacity) {
+    const radialFillOp = getPropertyByPath(currentConfig, "appearance.radialMenu.fillOpacity");
+    elRadialFillOpacity.value = (radialFillOp !== undefined) ? radialFillOp : 100;
   }
 
   const elAnimEnabled = document.getElementById("app_animationsEnabled");
@@ -491,6 +554,57 @@ function updatePocketControlsState() {
     const row = document.getElementById(rowId);
     if (row) row.classList.toggle("is-disabled", !enabled);
   }
+}
+
+function getPeekerMode() {
+  const mode = getPropertyByPath(currentConfig, "general.peeker.mode");
+  return mode === "legacy" ? "legacy" : "new";
+}
+
+function getPeekerBlockedReason(actionKey) {
+  const mode = getPeekerMode();
+  const activateByModifierClick = !!getPropertyByPath(currentConfig, "general.peeker.activateByModifierClick");
+  if (actionKey === "layer_peeker") {
+    if (mode === "legacy") return t("peekerBindDisabledByMode");
+    if (activateByModifierClick) return t("peekerBindBlockedByClick");
+    return "";
+  }
+  if (actionKey === "legacy_peeker") {
+    if (mode !== "legacy") return t("peekerBindDisabledByMode");
+    return "";
+  }
+  return "";
+}
+
+function isHotkeyActionBlocked(actionKey) {
+  return !!getPeekerBlockedReason(actionKey);
+}
+
+function updatePeekerControlsState() {
+  const mode = getPeekerMode();
+  const legacyMode = mode === "legacy";
+  const elMode = document.getElementById("gen_peeker_mode");
+  if (elMode) elMode.value = mode;
+
+  const controls = [
+    ["gen_peeker_activateByModifierClick", "row_peeker_activateByModifierClick"],
+    ["gen_peeker_hoverAutoSelect", "row_peeker_hoverAutoSelect"]
+  ];
+  for (const [controlId, rowId] of controls) {
+    const control = document.getElementById(controlId);
+    if (control) control.disabled = legacyMode;
+    const row = document.getElementById(rowId);
+    if (row) row.classList.toggle("is-disabled", legacyMode);
+  }
+}
+
+function onPeekerSettingChange(path, val) {
+  updateSetting(path, val);
+  if (recordingTarget && isHotkeyActionBlocked(recordingTarget.actionKey)) {
+    stopRecording();
+  }
+  syncFormValues();
+  renderHotkeysList();
 }
 
 // ------------------------------------------------------------ App Rules
@@ -707,13 +821,13 @@ function previewOsd(kind) {
   sendToAhk("PREVIEW_OSD", { kind: kind });
 }
 
-function syncColorControl(configPath, inputId, textId, boxId) {
-  const val = getPropertyByPath(currentConfig, configPath) || "#000000";
+function syncColorControl(configPath, inputId, textId, boxId, fallbackVal) {
+  const val = getPropertyByPath(currentConfig, configPath) || fallbackVal || "#000000";
   const inp = document.getElementById(inputId);
   const txt = document.getElementById(textId);
   const box = document.getElementById(boxId);
   if (inp) inp.value = val;
-  if (txt) txt.value = val.toUpperCase();
+  if (txt) txt.value = String(val).toUpperCase();
   if (box) box.style.backgroundColor = val;
 }
 
@@ -788,7 +902,7 @@ function resetActiveTab() {
     syncFormValues();
     sendToAhk("SET_SETTING", { key: "appearance", value: currentConfig.appearance });
   } else if (activeTabId === "tab-hotkeys") {
-    const activeProf = currentConfig.hotkeys.activeProfile || "default";
+    const activeProf = getActiveProfileName();
     const defProf = window.DEFAULT_CONFIG.hotkeys.profiles["default"];
     currentConfig.hotkeys.profiles[activeProf] = JSON.parse(JSON.stringify(defProf));
     setPrimaryModifierValue(activeProf, "LAlt");
@@ -796,7 +910,7 @@ function resetActiveTab() {
     renderPrimaryModifierBar();
     renderHotkeysList();
     sendToAhk("APPLY_PRIMARY_MODIFIER", {
-      profile: activeProf,
+      profile: String(activeProf),
       primaryModifier: "LAlt",
       binds: currentConfig.hotkeys.profiles[activeProf]
     });
@@ -818,12 +932,21 @@ function updateResetButtonsStatus() {
 }
 
 function getActiveProfileName() {
-  return currentConfig.hotkeys.activeProfile || "default";
+  const hotkeys = (currentConfig && currentConfig.hotkeys) ? currentConfig.hotkeys : null;
+  const raw = hotkeys ? hotkeys.activeProfile : undefined;
+  if (raw === undefined || raw === null || String(raw) === "") return "default";
+  return String(raw);
 }
 
 function getActiveProfileBinds() {
-  const profName = getActiveProfileName();
-  if (!currentConfig.hotkeys.profiles[profName]) {
+  const profName = String(getActiveProfileName());
+  if (!currentConfig.hotkeys || typeof currentConfig.hotkeys !== "object") {
+    currentConfig.hotkeys = {};
+  }
+  if (!currentConfig.hotkeys.profiles || typeof currentConfig.hotkeys.profiles !== "object") {
+    currentConfig.hotkeys.profiles = {};
+  }
+  if (!currentConfig.hotkeys.profiles[profName] || typeof currentConfig.hotkeys.profiles[profName] !== "object") {
     currentConfig.hotkeys.profiles[profName] = {};
   }
   return currentConfig.hotkeys.profiles[profName];
@@ -845,90 +968,187 @@ function syncProfileSelect() {
 }
 
 function getPrimaryModifier(profName) {
-  const active = profName || getActiveProfileName();
+  const active = String(profName || getActiveProfileName());
   const map = currentConfig.hotkeys && currentConfig.hotkeys.primaryModifiers;
-  return (map && map[active]) ? map[active] : "LAlt";
+  return (map && map[active]) ? String(map[active]) : "LAlt";
 }
 
 function setPrimaryModifierValue(profName, mod) {
   if (!currentConfig.hotkeys.primaryModifiers || typeof currentConfig.hotkeys.primaryModifiers !== "object") {
     currentConfig.hotkeys.primaryModifiers = {};
   }
-  currentConfig.hotkeys.primaryModifiers[profName] = mod;
+  currentConfig.hotkeys.primaryModifiers[String(profName)] = String(mod);
 }
 
 function normalizeModToken(token) {
-  const low = (token || "").trim().toLowerCase();
+  const low = String(token || "").trim().toLowerCase();
   if (low === "control") return "ctrl";
   if (low === "windows") return "win";
+  if (low === "leftalt" || low === "altleft") return "lalt";
+  if (low === "rightalt" || low === "altright" || low === "altgr" || low === "altgraph") return "ralt";
+  if (low === "leftctrl" || low === "ctrlleft" || low === "lcontrol") return "lctrl";
+  if (low === "rightctrl" || low === "ctrlright" || low === "rcontrol") return "rctrl";
+  if (low === "leftshift" || low === "shiftleft") return "lshift";
+  if (low === "rightshift" || low === "shiftright") return "rshift";
+  if (low === "leftwin" || low === "winleft") return "lwin";
+  if (low === "rightwin" || low === "winright") return "rwin";
+  if (low === "meta") return "win";
   return low;
 }
 
-function replacePrimaryModifierInCombo(combo, oldMod, newMod, isPrefixAction) {
+function getModifierFamily(token) {
+  const norm = normalizeModToken(token);
+  if (norm === "alt" || norm === "lalt" || norm === "ralt") return "alt";
+  if (norm === "ctrl" || norm === "lctrl" || norm === "rctrl") return "ctrl";
+  if (norm === "shift" || norm === "lshift" || norm === "rshift") return "shift";
+  if (norm === "win" || norm === "lwin" || norm === "rwin") return "win";
+  if (norm === "numlock" || norm === "capslock" || norm === "scrolllock") return norm;
+  return norm;
+}
+
+function isSideSpecificModifier(token) {
+  const norm = normalizeModToken(token);
+  return ["lalt", "ralt", "lctrl", "rctrl", "lshift", "rshift", "lwin", "rwin"].includes(norm);
+}
+
+function dedupeModifierTokens(tokens, preferredToken) {
+  const result = [];
+  const preferredNorm = preferredToken ? normalizeModToken(preferredToken) : "";
+  const preferredFamily = preferredToken ? getModifierFamily(preferredToken) : "";
+
+  const add = (token, isPreferred) => {
+    if (!token) return;
+    const norm = normalizeModToken(token);
+    if (!norm) return;
+    const family = getModifierFamily(norm);
+    const idx = result.findIndex(t => normalizeModToken(t) === norm || getModifierFamily(t) === family);
+    if (idx < 0) {
+      result.push(token);
+      return;
+    }
+    const existingNorm = normalizeModToken(result[idx]);
+    if (isPreferred) {
+      result[idx] = token;
+      return;
+    }
+    if (getModifierFamily(result[idx]) === family && !isSideSpecificModifier(existingNorm) && isSideSpecificModifier(norm)) {
+      result[idx] = token;
+    }
+  };
+
+  // Keep the new primary modifier when it collides with an equivalent family
+  // member (for example LAlt + Alt) regardless of token order.
+  for (const token of tokens) {
+    add(token, preferredToken && normalizeModToken(token) === preferredNorm);
+  }
+  if (preferredToken && !result.some(t => normalizeModToken(t) === preferredNorm && getModifierFamily(t) === preferredFamily)) {
+    add(preferredToken, true);
+  }
+  return result;
+}
+
+function pickPrefixFallbackModifier(newMod, existingTokens) {
+  const usedFamilies = new Set(existingTokens.map(getModifierFamily));
+  usedFamilies.add(getModifierFamily(newMod));
+  for (const candidate of ["Ctrl", "Alt", "Shift", "Win"]) {
+    if (!usedFamilies.has(getModifierFamily(candidate))) return candidate;
+  }
+  return "Ctrl";
+}
+
+function replacePrimaryModifierInCombo(combo, oldMod, newMod, isPrefixAction, requireTwoMods) {
   if (typeof combo !== "string" || !combo.trim()) return combo;
   const parts = combo.split("+").map(p => p.trim()).filter(Boolean);
   if (!parts.length) return combo;
 
   const oldNorm = normalizeModToken(oldMod);
   const newNorm = normalizeModToken(newMod);
+  if (!newNorm) return combo;
 
   if (isPrefixAction) {
-    let found = false;
-    const replaced = [];
-    for (const p of parts) {
-      if (normalizeModToken(p) === oldNorm) {
-        found = true;
-        if (!replaced.some(r => normalizeModToken(r) === newNorm)) {
-          replaced.push(newMod);
+    const found = parts.some(p => normalizeModToken(p) === oldNorm);
+    if (!found) return combo;
+    const replacedTokens = parts.map(p => (normalizeModToken(p) === oldNorm ? newMod : p));
+
+    // Keep only one instance of the replacement modifier; the new modifier
+    // wins over generic Alt/Ctrl/Shift/Win aliases from the same family.
+    const deduped = [];
+    let placedNew = false;
+    const newFamily = getModifierFamily(newMod);
+    for (const token of replacedTokens) {
+      if (normalizeModToken(token) === newNorm) {
+        if (!placedNew) {
+          deduped.push(newMod);
+          placedNew = true;
         }
-      } else {
-        if (!replaced.some(r => normalizeModToken(r) === normalizeModToken(p))) {
-          replaced.push(p);
-        }
+        continue;
       }
+      if (getModifierFamily(token) === newFamily) continue;
+      if (deduped.some(t => normalizeModToken(t) === normalizeModToken(token) || getModifierFamily(t) === getModifierFamily(token))) {
+        continue;
+      }
+      deduped.push(token);
     }
-    return found ? replaced.join(" + ") : combo;
+
+    const needsTwoMods = !!requireTwoMods || parts.length >= 2;
+    if (needsTwoMods && deduped.length < 2) {
+      deduped.push(pickPrefixFallbackModifier(newMod, deduped));
+    }
+    return deduped.join(" + ");
   }
 
   if (parts.length < 2) return combo;
   const mods = parts.slice(0, -1);
   const key = parts[parts.length - 1];
   let found = false;
-  const newMods = [];
 
   for (const m of mods) {
     if (normalizeModToken(m) === oldNorm) {
       found = true;
-      if (!newMods.some(r => normalizeModToken(r) === newNorm)) {
-        newMods.push(newMod);
-      }
-    } else {
-      if (!newMods.some(r => normalizeModToken(r) === normalizeModToken(m))) {
-        newMods.push(m);
-      }
+      break;
     }
   }
-
-  if (!found) return combo;
+  if (!found) {
+    // Still clean accidental duplicate modifier families (e.g. LAlt + Alt + Left).
+    const cleaned = dedupeModifierTokens(mods);
+    if (cleaned.length === mods.length) return combo;
+    return [...cleaned, key].join(" + ");
+  }
   if (normalizeModToken(key) === newNorm) return combo;
-  return [...newMods, key].join(" + ");
+
+  const rawMods = mods.map(m => (normalizeModToken(m) === oldNorm ? newMod : m));
+  let normalizedMods = rawMods;
+  if (getModifierFamily(oldMod) === "alt" && !isStandardModifierKey(newMod)) {
+    // A leftover generic Alt alias of the old Alt primary is redundant once
+    // the primary moves to a non-modifier key such as NumLock.
+    normalizedMods = rawMods.filter(m => getModifierFamily(m) !== "alt" || normalizeModToken(m) === newNorm);
+  }
+  const finalMods = dedupeModifierTokens(normalizedMods, newMod);
+  if (!finalMods.length) return combo;
+  return [...finalMods, key].join(" + ");
 }
 
 function applyPrimaryModifier(newMod) {
-  const cleanMod = (newMod || "").trim();
+  const cleanMod = String(newMod || "").trim();
   if (!cleanMod) return;
-  const activeProf = getActiveProfileName();
+  const activeProf = String(getActiveProfileName());
   const oldMod = getPrimaryModifier(activeProf);
   const binds = getActiveProfileBinds();
 
+  if (Object.prototype.hasOwnProperty.call(binds, "__PRIMARY_MODIFIER__")) {
+    delete binds["__PRIMARY_MODIFIER__"];
+  }
+
   if (normalizeModToken(cleanMod) !== normalizeModToken(oldMod)) {
     for (const actionKey in binds) {
+      if (actionKey === "__PRIMARY_MODIFIER__") continue;
       const list = binds[actionKey];
       if (!Array.isArray(list)) continue;
       const isPrefix = (actionKey === "window_mouse_modifier" || actionKey === "move_window_prefix");
+      const requireTwoMods = (actionKey === "move_window_prefix");
       const updated = [];
       for (const combo of list) {
-        const nextCombo = replacePrimaryModifierInCombo(combo, oldMod, cleanMod, isPrefix);
+        const nextCombo = replacePrimaryModifierInCombo(combo, oldMod, cleanMod, isPrefix, requireTwoMods);
         if (!updated.includes(nextCombo)) {
           updated.push(nextCombo);
         }
@@ -938,13 +1158,12 @@ function applyPrimaryModifier(newMod) {
   }
 
   setPrimaryModifierValue(activeProf, cleanMod);
-  recordingTarget = null;
-  heldCustomModifier = "";
+  resetRecorderState();
   saveConfigToStorage();
   renderPrimaryModifierBar();
   renderHotkeysList();
   sendToAhk("APPLY_PRIMARY_MODIFIER", {
-    profile: activeProf,
+    profile: String(activeProf),
     primaryModifier: cleanMod,
     binds: binds
   });
@@ -952,7 +1171,7 @@ function applyPrimaryModifier(newMod) {
 }
 
 function startPrimaryModifierRecording() {
-  heldCustomModifier = "";
+  resetRecorderState();
   recordingTarget = { actionKey: "__PRIMARY_MODIFIER__" };
   renderPrimaryModifierBar();
   renderHotkeysList();
@@ -989,17 +1208,18 @@ function renderPrimaryModifierBar() {
 }
 
 function onProfileChange(profName) {
-  currentConfig.hotkeys.activeProfile = profName;
+  const profileName = String(profName);
+  currentConfig.hotkeys.activeProfile = profileName;
   saveConfigToStorage();
   renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("SWITCH_KEYBIND_PROFILE", { profile: profName });
+  sendToAhk("SWITCH_KEYBIND_PROFILE", { profile: profileName });
 }
 
 function addNewProfile() {
   const name = prompt(t("promptNewProfile"));
-  if (!name || !name.trim()) return;
-  const cleanName = name.trim();
+  if (!name || !String(name).trim()) return;
+  const cleanName = String(name).trim();
   if (currentConfig.hotkeys.profiles[cleanName]) {
     alert(t("profileAlreadyExists"));
     return;
@@ -1008,12 +1228,12 @@ function addNewProfile() {
   const initialBinds = JSON.parse(JSON.stringify(defBinds));
   currentConfig.hotkeys.profiles[cleanName] = initialBinds;
   setPrimaryModifierValue(cleanName, "LAlt");
-  currentConfig.hotkeys.activeProfile = cleanName;
+  currentConfig.hotkeys.activeProfile = String(cleanName);
   saveConfigToStorage();
   syncProfileSelect();
   renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("SAVE_KEYBIND_PROFILE", { profile: cleanName, binds: initialBinds, primaryModifier: "LAlt" });
+  sendToAhk("SAVE_KEYBIND_PROFILE", { profile: String(cleanName), binds: initialBinds, primaryModifier: "LAlt" });
 }
 
 function renameProfile() {
@@ -1023,8 +1243,8 @@ function renameProfile() {
     return;
   }
   const newName = prompt(t("promptRenameProfile"), active);
-  if (!newName || !newName.trim() || newName.trim() === active) return;
-  const clean = newName.trim();
+  if (!newName || !String(newName).trim() || String(newName).trim() === active) return;
+  const clean = String(newName).trim();
   if (currentConfig.hotkeys.profiles[clean]) {
     alert(t("profileAlreadyExists"));
     return;
@@ -1037,20 +1257,20 @@ function renameProfile() {
   }
   currentConfig.hotkeys.profiles[clean] = binds;
   setPrimaryModifierValue(clean, pm);
-  currentConfig.hotkeys.activeProfile = clean;
+  currentConfig.hotkeys.activeProfile = String(clean);
   saveConfigToStorage();
   syncProfileSelect();
   renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("RENAME_KEYBIND_PROFILE", { oldName: active, newName: clean });
+  sendToAhk("RENAME_KEYBIND_PROFILE", { oldName: String(active), newName: String(clean) });
 }
 
 function duplicateProfile() {
   const active = getActiveProfileName();
   const defName = active + t("duplicateProfileSuffix");
   const newName = prompt(t("promptDuplicateProfile"), defName);
-  if (!newName || !newName.trim()) return;
-  const clean = newName.trim();
+  if (!newName || !String(newName).trim()) return;
+  const clean = String(newName).trim();
   if (currentConfig.hotkeys.profiles[clean]) {
     alert(t("profileAlreadyExists"));
     return;
@@ -1059,12 +1279,12 @@ function duplicateProfile() {
   const pm = getPrimaryModifier(active);
   currentConfig.hotkeys.profiles[clean] = bindsCopy;
   setPrimaryModifierValue(clean, pm);
-  currentConfig.hotkeys.activeProfile = clean;
+  currentConfig.hotkeys.activeProfile = String(clean);
   saveConfigToStorage();
   syncProfileSelect();
   renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("SAVE_KEYBIND_PROFILE", { profile: clean, binds: bindsCopy, primaryModifier: pm });
+  sendToAhk("SAVE_KEYBIND_PROFILE", { profile: String(clean), binds: bindsCopy, primaryModifier: pm });
 }
 
 function deleteProfile() {
@@ -1091,37 +1311,110 @@ function filterHotkeys(query) {
   renderHotkeysList();
 }
 
-function normalizeCombo(combo) {
-  return combo.split("+")
-    .map(part => part.trim().toLowerCase())
-    .map(part => part === "control" ? "ctrl" : (part === "windows" ? "win" : part))
-    .sort()
-    .join("+");
+const CONFLICT_FAMILIES = [
+  { generic: "alt", sides: ["lalt", "ralt"] },
+  { generic: "ctrl", sides: ["lctrl", "rctrl"] },
+  { generic: "shift", sides: ["lshift", "rshift"] },
+  { generic: "win", sides: ["lwin", "rwin"] }
+];
+
+function normalizeConflictToken(token) {
+  const low = String(token || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!low) return "";
+  if (low === "control" || low === "ctrl") return "ctrl";
+  if (low === "lctrl" || low === "leftctrl" || low === "ctrlleft" || low === "lcontrol" || low === "leftcontrol") return "lctrl";
+  if (low === "rctrl" || low === "rightctrl" || low === "ctrlright" || low === "rcontrol" || low === "rightcontrol") return "rctrl";
+  if (low === "alt") return "alt";
+  if (low === "lalt" || low === "leftalt" || low === "altleft") return "lalt";
+  if (low === "ralt" || low === "rightalt" || low === "altright" || low === "altgr" || low === "altgraph") return "ralt";
+  if (low === "shift") return "shift";
+  if (low === "lshift" || low === "leftshift" || low === "shiftleft") return "lshift";
+  if (low === "rshift" || low === "rightshift" || low === "shiftright") return "rshift";
+  if (low === "win" || low === "windows" || low === "meta") return "win";
+  if (low === "lwin" || low === "leftwin" || low === "winleft") return "lwin";
+  if (low === "rwin" || low === "rightwin" || low === "winright") return "rwin";
+  return low;
 }
 
-// Actions that share the exact same shortcut. Order and Ctrl/Control spellings
-// are ignored, but different modifier sets are distinct bindings (NumLock+Left
-// and NumLock+Alt+Left can coexist).
+function collapseGenericModifierAliases(tokenSet) {
+  for (const def of CONFLICT_FAMILIES) {
+    if (def.sides.some(side => tokenSet.has(side))) {
+      tokenSet.delete(def.generic);
+    }
+  }
+  return tokenSet;
+}
+
+function normalizeCombo(combo) {
+  if (typeof combo !== "string" || !combo.trim()) return "";
+  const tokens = combo.split("+").map(normalizeConflictToken).filter(Boolean);
+  const unique = collapseGenericModifierAliases(new Set(tokens));
+  return Array.from(unique).sort().join("+");
+}
+
+// Expands generic modifiers (Alt, Ctrl, Shift, Win) into their side-specific
+// variants. Generic Alt therefore conflicts with LAlt, while LAlt and RAlt stay
+// distinct and never conflict with each other.
+function expandComboSideVariants(combo) {
+  if (typeof combo !== "string" || !combo.trim()) return [];
+  const tokens = combo.split("+").map(normalizeConflictToken).filter(Boolean);
+  if (!tokens.length) return [];
+  const unique = collapseGenericModifierAliases(new Set(tokens));
+  const sorted = Array.from(unique).sort();
+  const options = sorted.map(token => {
+    const family = CONFLICT_FAMILIES.find(def => def.generic === token);
+    return family ? family.sides : [token];
+  });
+  let variants = [""];
+  for (const opts of options) {
+    const next = [];
+    for (const variant of variants) {
+      for (const opt of opts) {
+        next.push(variant ? `${variant}+${opt}` : opt);
+      }
+    }
+    variants = next;
+  }
+  return Array.from(new Set(variants)).sort();
+}
+
+// Actions that share an equivalent shortcut. Generic Alt conflicts with LAlt
+// or RAlt, side variants stay distinct, and bindings of the inactive Peeker
+// mode (or keyboard Peeker bindings blocked by Modifier + Left Click) are
+// ignored.
 function findHotkeyConflicts(binds) {
-  const byCombo = new Map();
+  const byVariant = new Map();
   const pocketDisabled = !isPocketEnabled();
+  const peekerMode = getPeekerMode();
+  const peekerClickMode = !!getPropertyByPath(currentConfig, "general.peeker.activateByModifierClick");
   for (const actionKey in binds) {
+    if (actionKey === "__PRIMARY_MODIFIER__") continue;
     if (pocketDisabled && (actionKey === "pocket_toggle_window" || actionKey === "pocket_cycle" || actionKey === "pocket_summon")) {
       continue;
     }
-    for (const combo of binds[actionKey] || []) {
+    if (actionKey === "layer_peeker" && (peekerMode === "legacy" || peekerClickMode)) {
+      continue;
+    }
+    if (actionKey === "legacy_peeker" && peekerMode === "new") {
+      continue;
+    }
+    const list = binds[actionKey];
+    if (!Array.isArray(list)) continue;
+    for (const combo of list) {
       if (typeof combo !== "string" || !combo.trim()) continue;
-      const normalized = normalizeCombo(combo);
-      if (!byCombo.has(normalized)) byCombo.set(normalized, new Set());
-      byCombo.get(normalized).add(actionKey);
+      const variants = expandComboSideVariants(combo);
+      for (const variant of variants) {
+        if (!byVariant.has(variant)) byVariant.set(variant, new Set());
+        byVariant.get(variant).add(actionKey);
+      }
     }
   }
 
   const conflicts = new Map();
   const combos = [];
-  byCombo.forEach((actions, normalized) => {
+  byVariant.forEach((actions, variant) => {
     if (actions.size < 2) return;
-    combos.push(normalized);
+    combos.push(variant);
     actions.forEach(actionKey => {
       if (!conflicts.has(actionKey)) conflicts.set(actionKey, new Set());
       actions.forEach(other => {
@@ -1129,6 +1422,7 @@ function findHotkeyConflicts(binds) {
       });
     });
   });
+  combos.sort();
   return { conflicts, combos };
 }
 
@@ -1167,7 +1461,8 @@ function renderHotkeysList() {
       title: title,
       desc: desc,
       assigned: assignedBinds,
-      defaults: defBinds[act.key] || []
+      defaults: defBinds[act.key] || [],
+      blockedReason: getPeekerBlockedReason(act.key)
     });
   });
 
@@ -1190,11 +1485,12 @@ function renderHotkeysList() {
       const isModified = JSON.stringify(item.assigned) !== JSON.stringify(item.defaults);
       const isRecording = recordingTarget && recordingTarget.actionKey === item.action.key;
       const hasConflict = conflicts.has(item.action.key);
+      const isBlocked = !!item.blockedReason;
       const titleHtml = hasConflict
         ? `${item.title} <span class="conflict-badge" title="${escapeHtml(t("hotkeyConflictBadge"))}">!</span>`
         : item.title;
 
-      html += `<div class="keybind-row" data-action="${item.action.key}">
+      html += `<div class="keybind-row${isBlocked ? " is-disabled" : ""}" data-action="${item.action.key}">
         <div class="setting-info">
           <div class="setting-title">${titleHtml}</div>
           ${item.desc ? `<div class="setting-desc">${item.desc}</div>` : ''}
@@ -1221,7 +1517,10 @@ function renderHotkeysList() {
           <span class="recording-cancel" onclick="cancelRecording()">${t("cancelKeyRecord")}</span>
         </div>`;
       } else {
-        html += `<button class="btn-add-bind" onclick="startRecording('${item.action.key}')">${t("addKeybindBtn")}</button>`;
+        if (isBlocked) {
+          html += `<span class="bind-disabled-reason">${escapeHtml(item.blockedReason)}</span>`;
+        }
+        html += `<button class="btn-add-bind" ${isBlocked ? "disabled" : ""} onclick="startRecording('${item.action.key}')">${t("addKeybindBtn")}</button>`;
       }
 
       html += `</div>
@@ -1264,58 +1563,140 @@ function resetKeybindAction(actionKey) {
 }
 
 function startRecording(actionKey) {
-  heldCustomModifier = "";
-  recordingTarget = { actionKey: actionKey };
+  if (!actionKey || isHotkeyActionBlocked(actionKey)) return;
+  resetRecorderState();
+  recordingTarget = { actionKey: String(actionKey) };
   renderPrimaryModifierBar();
   renderHotkeysList();
   sendToAhk("START_KEY_RECORDING", {});
 }
 
-function cancelRecording() {
-  heldCustomModifier = "";
+function resetRecorderState() {
+  cancelPendingPrimaryCtrl();
   recordingTarget = null;
+  heldCustomModifier = "";
+  recorderHeldTokens = [];
+  hostPressedTokens = new Set();
+  altGraphKeys = new Set();
+  hostAltGraphActive = false;
+  recorderDedup = new Map();
+  mouseModRecorderTokens = [];
+  mouseModAltGrSeen = false;
+}
+
+function cancelPendingPrimaryCtrl() {
+  if (pendingPrimaryCtrlTimer !== null) {
+    clearTimeout(pendingPrimaryCtrlTimer);
+    pendingPrimaryCtrlTimer = null;
+  }
+  pendingPrimaryCtrl = "";
+}
+
+function stopRecording() {
+  resetRecorderState();
   renderPrimaryModifierBar();
   renderHotkeysList();
   sendToAhk("STOP_KEY_RECORDING", {});
 }
 
+function cancelRecording() {
+  stopRecording();
+}
+
 function commitRecordedKey(shortcutString) {
   if (!recordingTarget) return;
   const actionKey = recordingTarget.actionKey;
+  if (actionKey === "__PRIMARY_MODIFIER__") {
+    applyPrimaryModifier(shortcutString);
+    return;
+  }
   const binds = getActiveProfileBinds();
 
-  if (!binds[actionKey]) binds[actionKey] = [];
+  if (!Array.isArray(binds[actionKey])) binds[actionKey] = [];
   if (!binds[actionKey].includes(shortcutString)) {
     binds[actionKey].push(shortcutString);
   }
 
-  recordingTarget = null;
-  heldCustomModifier = "";
+  resetRecorderState();
   saveConfigToStorage();
+  renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("SET_SETTING", { key: `hotkeys.profiles.${getActiveProfileName()}.${actionKey}`, value: binds[actionKey] });
+  sendToAhk("SET_SETTING", { key: `hotkeys.profiles.${String(getActiveProfileName())}.${actionKey}`, value: binds[actionKey] });
   sendToAhk("STOP_KEY_RECORDING", {});
 }
 
-function shouldUseLeftAltToken() {
-  if (!recordingTarget) return false;
-  if (recordingTarget.actionKey === "__PRIMARY_MODIFIER__" || recordingTarget.actionKey === "window_mouse_modifier") {
-    return true;
-  }
-  return normalizeModToken(getPrimaryModifier()) === "lalt";
+function isIgnoredRecorderKey(keyName) {
+  const raw = String(keyName || "").trim();
+  return !raw || raw === "Unidentified" || raw === "Process";
+}
+
+function isLockKey(keyName) {
+  return ["numlock", "capslock", "scrolllock"].includes(normalizeModToken(keyName));
+}
+
+function isStandardModifierKey(keyName) {
+  const norm = normalizeModToken(keyName);
+  return ["ctrl", "lctrl", "rctrl", "alt", "lalt", "ralt", "shift", "lshift", "rshift", "win", "lwin", "rwin"].includes(norm);
+}
+
+function canonicalDisplayToken(token) {
+  const norm = normalizeModToken(token);
+  const names = {
+    lalt: "LAlt",
+    ralt: "RAlt",
+    alt: "Alt",
+    lctrl: "LCtrl",
+    rctrl: "RCtrl",
+    ctrl: "Ctrl",
+    lshift: "LShift",
+    rshift: "RShift",
+    shift: "Shift",
+    lwin: "LWin",
+    rwin: "RWin",
+    win: "Win",
+    numlock: "NumLock",
+    capslock: "CapsLock",
+    scrolllock: "ScrollLock"
+  };
+  return names[norm] || String(token || "").trim();
 }
 
 function normalizeWebKeyToAhk(e) {
-  if (e.key === "NumLock" || e.code === "NumLock") return "NumLock";
-  if (e.key === "CapsLock" || e.code === "CapsLock") return "CapsLock";
-  if (e.key === "ScrollLock" || e.code === "ScrollLock") return "ScrollLock";
-  if (e.key === "Control" || e.key === "Ctrl") return "Ctrl";
-  if (e.key === "Alt") {
-    if (e.code === "AltLeft" && shouldUseLeftAltToken()) return "LAlt";
-    return "Alt";
+  if (!e) return "";
+  const rawKey = String(e.key || "").trim();
+  const rawCode = String(e.code || "").trim();
+  const lowKey = rawKey.toLowerCase();
+  const lowCode = rawCode.toLowerCase();
+
+  if (lowKey === "lalt" || lowKey === "leftalt" || lowKey === "altleft") return "LAlt";
+  if (lowKey === "ralt" || lowKey === "rightalt" || lowKey === "altright" || lowKey === "altgraph" || lowKey === "altgr") return "RAlt";
+  if (lowKey === "lctrl" || lowKey === "leftctrl") return "LCtrl";
+  if (lowKey === "rctrl" || lowKey === "rightctrl") return "RCtrl";
+  if (lowKey === "lshift" || lowKey === "leftshift") return "LShift";
+  if (lowKey === "rshift" || lowKey === "rightshift") return "RShift";
+  if (lowKey === "lwin" || lowKey === "leftwin" || lowKey === "winleft") return "LWin";
+  if (lowKey === "rwin" || lowKey === "rightwin" || lowKey === "winright") return "RWin";
+
+  if (lowKey === "numlock" || lowCode === "numlock") return "NumLock";
+  if (lowKey === "capslock" || lowCode === "capslock") return "CapsLock";
+  if (lowKey === "scrolllock" || lowCode === "scrolllock") return "ScrollLock";
+
+  if (lowCode === "altleft") return "LAlt";
+  if (lowCode === "altright") return "RAlt";
+  if (lowKey === "alt") return "Alt";
+  if (lowKey === "control" || lowKey === "ctrl") {
+    return lowCode === "controlright" ? "RCtrl" : "Ctrl";
   }
-  if (e.key === "Shift") return "Shift";
-  if (e.key === "Meta") return "Win";
+  if (lowKey === "shift") {
+    return lowCode === "shiftright" ? "RShift" : "Shift";
+  }
+  if (lowKey === "meta" || lowKey === "os") {
+    if (lowCode === "metaleft" || lowCode === "osleft") return "LWin";
+    if (lowCode === "metaright" || lowCode === "osright") return "RWin";
+    return "Win";
+  }
+  if (lowKey === "win" || lowKey === "windows") return "Win";
+  if (lowKey === "unidentified" || lowKey === "process") return rawKey;
 
   const codeMap = {
     ArrowLeft: "Left",
@@ -1336,7 +1717,7 @@ function normalizeWebKeyToAhk(e) {
     Pause: "Pause"
   };
 
-  const code = e.code || e.key || "";
+  const code = rawCode || rawKey;
   if (codeMap[code]) return codeMap[code];
   if (code.startsWith("Key")) return code.substring(3);
   if (code.startsWith("Digit")) return code.substring(5);
@@ -1344,32 +1725,460 @@ function normalizeWebKeyToAhk(e) {
     const numSub = code.substring(6);
     if (numSub.length > 0 && !isNaN(numSub)) return numSub;
   }
+  if (!rawCode) {
+    if (/^[a-z]$/i.test(rawKey)) return rawKey.toUpperCase();
+    return rawKey;
+  }
   return code;
 }
 
-function isStandardModifierKey(keyName) {
-  return ["Ctrl", "Alt", "Shift", "Win"].includes(keyName);
+function getEffectiveEventFlags(e) {
+  const flags = {
+    ctrlKey: !!(e && e.ctrlKey),
+    altKey: !!(e && e.altKey),
+    shiftKey: !!(e && e.shiftKey),
+    metaKey: !!(e && e.metaKey)
+  };
+  const hostFamilies = new Set();
+  hostPressedTokens.forEach(t => hostFamilies.add(getModifierFamily(t)));
+  if (hostFamilies.has("ctrl")) flags.ctrlKey = true;
+  if (hostFamilies.has("alt")) flags.altKey = true;
+  if (hostFamilies.has("shift")) flags.shiftKey = true;
+  if (hostFamilies.has("win")) flags.metaKey = true;
+  return flags;
 }
 
-window.addEventListener("keyup", (e) => {
-  if (!heldCustomModifier) return;
-  const released = normalizeWebKeyToAhk(e);
-  if (normalizeModToken(released) === normalizeModToken(heldCustomModifier)) {
-    heldCustomModifier = "";
+function isAltGraphEvent(e) {
+  if (!e) return false;
+  const rawKey = String(e.key || "").toLowerCase();
+  if (rawKey === "altgraph" || rawKey === "altgr") return true;
+  if (typeof e.getModifierState === "function") {
+    try {
+      if (e.getModifierState("AltGraph")) return true;
+    } catch (err) {}
   }
-});
+  return false;
+}
 
-window.addEventListener("mousedown", (e) => {
-  if (!recordingTarget) return;
+function isAltGraphEffective(e, keyName, flags, heldTokens) {
+  if (isAltGraphEvent(e)) return true;
+  if (altGraphKeys.size > 0 || hostAltGraphActive) return true;
+  const keyNorm = normalizeModToken(keyName);
+  if (keyNorm === "ralt" && flags.ctrlKey) return true;
+  const keyIsModifier = isStandardModifierKey(keyName) || isLockKey(keyName);
+  const heldHasCtrl = heldTokens.some(t => getModifierFamily(t) === "ctrl");
+  if (!keyIsModifier && flags.ctrlKey && flags.altKey && !heldHasCtrl) return true;
+  return false;
+}
 
-  if (e.target && e.target.classList.contains("recording-cancel")) {
+function modifierSortRank(token) {
+  const fam = getModifierFamily(token);
+  if (fam === "numlock" || fam === "capslock" || fam === "scrolllock") return 0;
+  if (fam === "alt") return 1;
+  if (fam === "ctrl") return 2;
+  if (fam === "shift") return 3;
+  if (fam === "win") return 4;
+  return 5;
+}
+
+function addHeldToken(token) {
+  const display = canonicalDisplayToken(token);
+  const norm = normalizeModToken(display);
+  if (!norm) return;
+  if (recorderHeldTokens.some(t => normalizeModToken(t) === norm)) return;
+  const fam = getModifierFamily(display);
+  const sameFamilyIdx = recorderHeldTokens.findIndex(t => getModifierFamily(t) === fam);
+  if (sameFamilyIdx >= 0 && isStandardModifierKey(display)) {
+    const existing = recorderHeldTokens[sameFamilyIdx];
+    if (!isSideSpecificModifier(existing) && isSideSpecificModifier(display)) {
+      recorderHeldTokens[sameFamilyIdx] = display;
+    }
+    heldCustomModifier = recorderHeldTokens[0] || "";
+    return;
+  }
+  recorderHeldTokens.push(display);
+  heldCustomModifier = recorderHeldTokens[0] || "";
+}
+
+function removeHeldToken(keyName) {
+  const norm = normalizeModToken(keyName);
+  let idx = recorderHeldTokens.findIndex(t => normalizeModToken(t) === norm);
+  if (idx < 0) {
+    const fam = getModifierFamily(keyName);
+    if (["alt", "ctrl", "shift", "win"].includes(fam)) {
+      idx = recorderHeldTokens.findIndex(t => getModifierFamily(t) === fam);
+    }
+  }
+  if (idx >= 0) recorderHeldTokens.splice(idx, 1);
+  heldCustomModifier = recorderHeldTokens[0] || "";
+}
+
+function buildRecorderModifierTokens(e, keyName, includeKeyName) {
+  const heldRaw = recorderHeldTokens.slice();
+  const flags = getEffectiveEventFlags(e);
+  const keyFam = getModifierFamily(keyName);
+  const altGraphActive = isAltGraphEffective(e, keyName, flags, heldRaw);
+  // AltGraph/AltGr is reported as Ctrl+Alt on Windows; drop any synthetic Ctrl
+  // from the held list so the recorded combo never contains a phantom Ctrl.
+  const held = altGraphActive
+    ? heldRaw.filter(t => getModifierFamily(t) !== "ctrl")
+    : heldRaw;
+  const heldFamilies = new Set(held.map(t => getModifierFamily(t)));
+  const result = [];
+
+  const add = (token) => {
+    if (!token) return;
+    const norm = normalizeModToken(token);
+    if (!norm) return;
+    const fam = getModifierFamily(norm);
+    const isStdFamily = ["alt", "ctrl", "shift", "win"].includes(fam);
+    const idx = result.findIndex(t => {
+      const tn = normalizeModToken(t);
+      const tf = getModifierFamily(tn);
+      if (isStdFamily) return tf === fam;
+      return tn === norm;
+    });
+    if (idx < 0) {
+      result.push(canonicalDisplayToken(token));
+      return;
+    }
+    if (isStdFamily) {
+      const existing = result[idx];
+      if (!isSideSpecificModifier(existing) && isSideSpecificModifier(norm)) {
+        result[idx] = canonicalDisplayToken(token);
+      }
+    }
+  };
+
+  for (const t of held) add(t);
+  if (includeKeyName && (isStandardModifierKey(keyName) || isLockKey(keyName) || normalizeModToken(keyName) === normalizeModToken(getPrimaryModifier()))) {
+    add(keyName);
+  }
+
+  if (altGraphActive) {
+    if (!heldFamilies.has("alt") && keyFam !== "alt") add("RAlt");
+    // AltGraph/AltGr synthesizes Ctrl on Windows; never add a phantom Ctrl here.
+  } else {
+    if (flags.ctrlKey && !heldFamilies.has("ctrl") && keyFam !== "ctrl") add("Ctrl");
+    if (flags.altKey && !heldFamilies.has("alt") && keyFam !== "alt") add("Alt");
+    if (flags.shiftKey && !heldFamilies.has("shift") && keyFam !== "shift") add("Shift");
+    if (flags.metaKey && !heldFamilies.has("win") && keyFam !== "win") add("Win");
+  }
+
+  result.sort((a, b) => modifierSortRank(a) - modifierSortRank(b));
+  return result;
+}
+
+function buildPureModifierChord(tokens) {
+  const chord = [];
+  for (const token of tokens) {
+    const fam = getModifierFamily(token);
+    let display = canonicalDisplayToken(token);
+    if (fam === "alt") display = "Alt";
+    else if (fam === "ctrl") display = "Ctrl";
+    else if (fam === "shift") display = "Shift";
+    else if (fam === "win") display = "Win";
+    const norm = normalizeModToken(display);
+    if (!chord.some(t => normalizeModToken(t) === norm)) {
+      chord.push(display);
+    }
+  }
+  chord.sort((a, b) => modifierSortRank(a) - modifierSortRank(b));
+  return chord;
+}
+
+function isLayerModifierToken(keyName) {
+  if (isStandardModifierKey(keyName) || isLockKey(keyName)) return true;
+  const primary = getPrimaryModifier();
+  return !isStandardModifierKey(primary) && !isLockKey(primary)
+    && normalizeModToken(keyName) === normalizeModToken(primary);
+}
+
+function addMouseModifierToken(token) {
+  const display = canonicalDisplayToken(token);
+  const norm = normalizeModToken(display);
+  if (!norm) return;
+  if (mouseModRecorderTokens.some(t => normalizeModToken(t) === norm)) return;
+  const fam = getModifierFamily(display);
+  const isStdFamily = ["alt", "ctrl", "shift", "win"].includes(fam);
+  const idx = mouseModRecorderTokens.findIndex(t => {
+    if (isStdFamily) return getModifierFamily(t) === fam;
+    return normalizeModToken(t) === norm;
+  });
+  if (idx >= 0) {
+    const existing = mouseModRecorderTokens[idx];
+    if (isStdFamily && !isSideSpecificModifier(existing) && isSideSpecificModifier(norm)) {
+      mouseModRecorderTokens[idx] = display;
+    }
+    return;
+  }
+  mouseModRecorderTokens.push(display);
+}
+
+function isWindowMouseModifierKey(keyName) {
+  if (isIgnoredRecorderKey(keyName)) return false;
+  if (isStandardModifierKey(keyName) || isLockKey(keyName)) return true;
+  return normalizeModToken(keyName) === normalizeModToken(getPrimaryModifier());
+}
+
+function shouldHoldAsModifier(keyName) {
+  if (isStandardModifierKey(keyName) || isLockKey(keyName)) return true;
+  const primary = getPrimaryModifier();
+  return !isStandardModifierKey(primary) && !isLockKey(primary)
+    && normalizeModToken(keyName) === normalizeModToken(primary);
+}
+
+function isDuplicateRecorderEvent(e, eventType, keyName) {
+  if (!keyName) return false;
+  const now = Date.now();
+  const canonical = normalizeModToken(keyName);
+  const id = `${eventType}:${canonical}`;
+  const source = (e && e.fromHost) ? "host" : "dom";
+  const prev = recorderDedup.get(id);
+  if (prev && prev.source !== source && (now - prev.time) <= RECORDER_DEDUP_MS) {
+    return true;
+  }
+  recorderDedup.set(id, { time: now, source: source });
+  if (recorderDedup.size > 64) {
+    for (const [key, entry] of recorderDedup.entries()) {
+      if (now - entry.time > 1000) recorderDedup.delete(key);
+    }
+  }
+  return false;
+}
+
+function updateHostPressedFromMessage(msg, eventName) {
+  const rawKey = String(msg.key || "");
+  const rawCode = String(msg.code || "");
+  const probe = normalizeWebKeyToAhk({ key: rawKey, code: rawCode });
+  if (isStandardModifierKey(probe)) {
+    const norm = normalizeModToken(probe);
+    if (eventName === "keydown") hostPressedTokens.add(norm);
+    else hostPressedTokens.delete(norm);
+  }
+  const lowKey = rawKey.toLowerCase();
+  if (lowKey === "altgraph" || lowKey === "altgr" || (probe === "RAlt" && lowKey === "altgraph")) {
+    hostAltGraphActive = eventName === "keydown";
+  }
+}
+
+function handleHostKeyEvent(msg) {
+  if (!msg) return;
+  const eventName = msg.event === "keyup" ? "keyup" : (msg.event === "keydown" ? "keydown" : "");
+  if (!eventName) return;
+  updateHostPressedFromMessage(msg, eventName);
+  const hostFamilies = new Set();
+  hostPressedTokens.forEach(t => hostFamilies.add(getModifierFamily(t)));
+  const ev = {
+    key: msg.key !== undefined && msg.key !== null ? String(msg.key) : "",
+    code: msg.code !== undefined && msg.code !== null ? String(msg.code) : "",
+    ctrlKey: hostFamilies.has("ctrl"),
+    altKey: hostFamilies.has("alt"),
+    shiftKey: hostFamilies.has("shift"),
+    metaKey: hostFamilies.has("win"),
+    repeat: false,
+    fromHost: true,
+    vk: msg.vk,
+    preventDefault() {},
+    stopPropagation() {},
+    getModifierState(type) {
+      return String(type).toLowerCase() === "altgraph" ? hostAltGraphActive : false;
+    }
+  };
+  if (eventName === "keydown") handleRecorderKeyDown(ev);
+  else handleRecorderKeyUp(ev);
+}
+
+function handleRecorderKeyDown(e) {
+  if (!recordingTarget || !e) return;
+  if (typeof e.preventDefault === "function") e.preventDefault();
+  if (typeof e.stopPropagation === "function") e.stopPropagation();
+  if (e.repeat) return;
+
+  const keyName = normalizeWebKeyToAhk(e);
+  if (!keyName) return;
+  if (isDuplicateRecorderEvent(e, "keydown", keyName)) return;
+
+  const actionKey = recordingTarget.actionKey;
+  const rawKey = String(e.key || "").toLowerCase();
+  const keyNorm = normalizeModToken(keyName);
+  // Right Alt is reported as RAlt by the WebView2 host, while Windows also
+  // synthesizes Ctrl for AltGr. Treat RAlt like AltGraph so that synthetic Ctrl
+  // is never recorded as a separate modifier.
+  if (rawKey === "altgraph" || rawKey === "altgr" || keyNorm === "ralt") {
+    altGraphKeys.add(String(e.code || "AltGraph"));
+    altGraphKeys.add("AltRight");
+    altGraphKeys.add("AltGraph");
+    if (actionKey !== "__PRIMARY_MODIFIER__") {
+      recorderHeldTokens = recorderHeldTokens.filter(t => getModifierFamily(t) !== "ctrl");
+      heldCustomModifier = recorderHeldTokens[0] || "";
+    }
+  }
+
+  if (keyName === "Escape") {
+    if (actionKey === "__PRIMARY_MODIFIER__" || actionKey === "layer_peeker") {
+      cancelRecording();
+      return;
+    }
+    const flags = getEffectiveEventFlags(e);
+    const hasModifiers = flags.ctrlKey || flags.altKey || flags.shiftKey || flags.metaKey || recorderHeldTokens.length > 0;
+    if (!hasModifiers) {
+      cancelRecording();
+      return;
+    }
+    if (actionKey === "window_mouse_modifier") return;
+  }
+
+  if (actionKey === "__PRIMARY_MODIFIER__") {
+    if (isIgnoredRecorderKey(keyName)) return;
+    const normKey = normalizeModToken(keyName);
+    if (rawKey === "altgraph" || rawKey === "altgr" || normKey === "ralt") {
+      cancelPendingPrimaryCtrl();
+      applyPrimaryModifier("RAlt");
+      return;
+    }
+    if (keyName === "Ctrl" || keyName === "LCtrl") {
+      cancelPendingPrimaryCtrl();
+      pendingPrimaryCtrl = keyName;
+      pendingPrimaryCtrlTimer = setTimeout(() => {
+        pendingPrimaryCtrlTimer = null;
+        const commit = pendingPrimaryCtrl;
+        pendingPrimaryCtrl = "";
+        if (commit && recordingTarget && recordingTarget.actionKey === "__PRIMARY_MODIFIER__") {
+          applyPrimaryModifier(commit);
+        }
+      }, 60);
+      return;
+    }
+    cancelPendingPrimaryCtrl();
+    applyPrimaryModifier(keyName);
     return;
   }
 
-  e.preventDefault();
-  e.stopPropagation();
+  if (actionKey === "window_mouse_modifier") {
+    if (!isWindowMouseModifierKey(keyName)) return;
+    const normKey = normalizeModToken(keyName);
+    if (normKey === "ralt" || isAltGraphEvent(e)) {
+      mouseModRecorderTokens = mouseModRecorderTokens.filter(t => {
+        const norm = normalizeModToken(t);
+        return norm !== "ctrl" && norm !== "lctrl" && norm !== "alt";
+      });
+      if (!mouseModRecorderTokens.some(t => normalizeModToken(t) === "ralt")) {
+        mouseModRecorderTokens.push("RAlt");
+      }
+      mouseModAltGrSeen = true;
+    } else if (!(mouseModAltGrSeen && getModifierFamily(keyName) === "ctrl")) {
+      addMouseModifierToken(keyName);
+    }
+    const flags = getEffectiveEventFlags(e);
+    if (flags.ctrlKey && !mouseModAltGrSeen) addMouseModifierToken("Ctrl");
+    if (flags.altKey && !mouseModAltGrSeen) addMouseModifierToken("Alt");
+    if (flags.shiftKey) addMouseModifierToken("Shift");
+    if (flags.metaKey) addMouseModifierToken("Win");
+    return;
+  }
 
-  if (recordingTarget.actionKey === "__PRIMARY_MODIFIER__" || recordingTarget.actionKey === "window_mouse_modifier") {
+  if (actionKey === "layer_peeker") {
+    if (isIgnoredRecorderKey(keyName)) return;
+    if (isLayerModifierToken(keyName)) {
+      if (normalizeModToken(keyName) === "ctrl" && (altGraphKeys.size > 0 || hostAltGraphActive)) {
+        return;
+      }
+      addHeldToken(keyName);
+      return;
+    }
+    const tokens = buildRecorderModifierTokens(e, keyName, false);
+    tokens.push(canonicalDisplayToken(keyName));
+    commitRecordedKey(tokens.join(" + "));
+    return;
+  }
+
+  if (isIgnoredRecorderKey(keyName)) return;
+  if (shouldHoldAsModifier(keyName)) {
+    if (normalizeModToken(keyName) === "ctrl" && (altGraphKeys.size > 0 || hostAltGraphActive)) {
+      return;
+    }
+    addHeldToken(keyName);
+    return;
+  }
+  const tokens = buildRecorderModifierTokens(e, keyName, false);
+  tokens.push(canonicalDisplayToken(keyName));
+  commitRecordedKey(tokens.join(" + "));
+}
+
+function handleRecorderKeyUp(e) {
+  if (!recordingTarget || !e) return;
+  if (typeof e.preventDefault === "function") e.preventDefault();
+  if (typeof e.stopPropagation === "function") e.stopPropagation();
+  if (e.repeat) return;
+
+  const keyName = normalizeWebKeyToAhk(e);
+  if (!keyName) return;
+  if (isDuplicateRecorderEvent(e, "keyup", keyName)) return;
+
+  const rawKey = String(e.key || "").toLowerCase();
+  if (rawKey === "altgraph" || rawKey === "altgr" || normalizeModToken(keyName) === "ralt") {
+    altGraphKeys.delete(String(e.code || "AltGraph"));
+    altGraphKeys.delete("AltRight");
+    altGraphKeys.delete("AltGraph");
+    hostAltGraphActive = false;
+  }
+
+  if (recordingTarget.actionKey === "layer_peeker") {
+    if (isLayerModifierToken(keyName)) {
+      const chord = buildPureModifierChord(recorderHeldTokens);
+      const specialKey = isLockKey(keyName);
+      if (chord.length >= 2 || (specialKey && chord.length >= 1)) {
+        commitRecordedKey(chord.join(" + "));
+        return;
+      }
+      removeHeldToken(keyName);
+    }
+    return;
+  }
+
+  if (recordingTarget.actionKey === "window_mouse_modifier") {
+    if (!mouseModRecorderTokens.length) return;
+    if (!isWindowMouseModifierKey(keyName)) return;
+    if (mouseModAltGrSeen && (keyName === "Ctrl" || keyName === "LCtrl")) return;
+    const tokens = mouseModRecorderTokens.slice();
+    mouseModRecorderTokens = [];
+    mouseModAltGrSeen = false;
+    commitRecordedKey(tokens.join(" + "));
+    return;
+  }
+
+  if (recordingTarget.actionKey === "__PRIMARY_MODIFIER__") {
+    if (pendingPrimaryCtrl) {
+      const normKey = normalizeModToken(keyName);
+      if (normKey === "ctrl") {
+        const commit = pendingPrimaryCtrl;
+        cancelPendingPrimaryCtrl();
+        applyPrimaryModifier(commit);
+      } else if (normKey === "ralt" || isAltGraphEvent(e)) {
+        cancelPendingPrimaryCtrl();
+        applyPrimaryModifier("RAlt");
+      }
+    }
+    return;
+  }
+
+  if (isStandardModifierKey(keyName) || isLockKey(keyName)
+      || normalizeModToken(keyName) === normalizeModToken(getPrimaryModifier())) {
+    removeHeldToken(keyName);
+  }
+}
+
+function handleRecorderMouseDown(e) {
+  if (!recordingTarget || !e) return;
+  if (e.target && e.target.classList && e.target.classList.contains("recording-cancel")) {
+    return;
+  }
+  if (typeof e.preventDefault === "function") e.preventDefault();
+  if (typeof e.stopPropagation === "function") e.stopPropagation();
+
+  const actionKey = recordingTarget.actionKey;
+  if (actionKey === "__PRIMARY_MODIFIER__" || actionKey === "window_mouse_modifier" || actionKey === "layer_peeker") {
     return;
   }
 
@@ -1379,143 +2188,87 @@ window.addEventListener("mousedown", (e) => {
   else if (e.button === 2) btnName = "RButton";
   else if (e.button === 3) btnName = "XButton1";
   else if (e.button === 4) btnName = "XButton2";
-
   if (!btnName) return;
 
-  const parts = [];
-  if (heldCustomModifier) parts.push(heldCustomModifier);
-  if (e.ctrlKey) parts.push("Ctrl");
-  if (e.altKey && normalizeModToken(heldCustomModifier) !== "lalt") parts.push("Alt");
-  if (e.shiftKey) parts.push("Shift");
-  if (e.metaKey) parts.push("Win");
+  const tokens = buildRecorderModifierTokens(e, btnName, false);
+  tokens.push(btnName);
+  commitRecordedKey(tokens.join(" + "));
+}
 
-  parts.push(btnName);
-  commitRecordedKey(parts.join(" + "));
+function handleRecorderMouseWheel(e) {
+  if (!recordingTarget || !e) return;
+  if (typeof e.preventDefault === "function") e.preventDefault();
+  if (typeof e.stopPropagation === "function") e.stopPropagation();
+
+  const actionKey = recordingTarget.actionKey;
+  if (actionKey === "__PRIMARY_MODIFIER__" || actionKey === "window_mouse_modifier" || actionKey === "layer_peeker") {
+    return;
+  }
+
+  const wheelName = (typeof e.deltaY === "number" && e.deltaY < 0) ? "WheelUp" : "WheelDown";
+  const tokens = buildRecorderModifierTokens(e, wheelName, false);
+  tokens.push(wheelName);
+  commitRecordedKey(tokens.join(" + "));
+}
+
+window.addEventListener("blur", () => {
+  if (recordingTarget) stopRecording();
 });
 
-window.addEventListener("wheel", (e) => {
-  if (!recordingTarget) return;
+window.addEventListener("keydown", (e) => handleRecorderKeyDown(e));
+window.addEventListener("keyup", (e) => handleRecorderKeyUp(e));
+window.addEventListener("mousedown", (e) => handleRecorderMouseDown(e));
+window.addEventListener("wheel", (e) => handleRecorderMouseWheel(e), { passive: false });
 
-  e.preventDefault();
-  e.stopPropagation();
+function handleAhkMessage(msg) {
+  if (typeof msg === "string") {
+    try { msg = JSON.parse(msg); } catch (e) { return; }
+  }
+  if (!msg || typeof msg !== "object") return;
 
-  if (recordingTarget.actionKey === "__PRIMARY_MODIFIER__" || recordingTarget.actionKey === "window_mouse_modifier") {
+  if (msg.type === "HOST_KEY_EVENT") {
+    handleHostKeyEvent(msg);
     return;
   }
-
-  const wheelName = e.deltaY < 0 ? "WheelUp" : "WheelDown";
-  const parts = [];
-  if (heldCustomModifier) parts.push(heldCustomModifier);
-  if (e.ctrlKey) parts.push("Ctrl");
-  if (e.altKey && normalizeModToken(heldCustomModifier) !== "lalt") parts.push("Alt");
-  if (e.shiftKey) parts.push("Shift");
-  if (e.metaKey) parts.push("Win");
-
-  parts.push(wheelName);
-  commitRecordedKey(parts.join(" + "));
-}, { passive: false });
-
-window.addEventListener("keydown", (e) => {
-  if (!recordingTarget) return;
-
-  e.preventDefault();
-  e.stopPropagation();
-
-  const keyName = normalizeWebKeyToAhk(e);
-
-  if (keyName === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !heldCustomModifier) {
-    cancelRecording();
-    return;
+  if (msg.action === "APP_INFO") {
+    const versionEl = document.getElementById("app-version");
+    if (versionEl) versionEl.textContent = "v" + msg.version;
   }
-
-  if (recordingTarget.actionKey === "__PRIMARY_MODIFIER__") {
-    if (keyName) {
-      applyPrimaryModifier(keyName);
+  if (msg.action === "THEME") {
+    applyTheme(msg);
+  }
+  if (msg.action === "AUTOSTART_FAILED") {
+    alert(t("autostartFailed"));
+  }
+  if (msg.action === "SETTINGS_EXPORTED") {
+    if (msg.ok) alert(t("settingsExported", { path: msg.path }));
+    else alert(t("settingsExportFailed"));
+  }
+  if (msg.action === "SETTINGS_IMPORTED") {
+    alert(t("settingsImported"));
+  }
+  if (msg.action === "SETTINGS_IMPORT_FAILED") {
+    alert(t("settingsImportFailed"));
+  }
+  if (msg.action === "RUNNING_APPS_LIST" && Array.isArray(msg.apps)) {
+    runningAppsCache = msg.apps;
+    renderRunningAppsSelect();
+  }
+  if (msg.action === "LOAD_CONFIG" && msg.config) {
+    currentConfig = normalizeConfigState(deepMerge(window.DEFAULT_CONFIG || {}, msg.config));
+    if (currentConfig.language) {
+      currentLang = currentConfig.language;
     }
-    return;
+    saveConfigToStorage();
+    applyTheme(lastSystemTheme);
+    setLanguage(currentLang);
+    syncFormValues();
   }
-
-  if (recordingTarget.actionKey === "window_mouse_modifier") {
-    if (keyName === "NumLock" || keyName === "LAlt" || isStandardModifierKey(keyName) || normalizeModToken(keyName) === normalizeModToken(getPrimaryModifier())) {
-      const parts = [];
-      if (heldCustomModifier && normalizeModToken(heldCustomModifier) !== normalizeModToken(keyName)) parts.push(heldCustomModifier);
-      if (e.ctrlKey && keyName !== "Ctrl") parts.push("Ctrl");
-      if (e.altKey && keyName !== "Alt" && keyName !== "LAlt") parts.push("Alt");
-      if (e.shiftKey && keyName !== "Shift") parts.push("Shift");
-      if (e.metaKey && keyName !== "Win") parts.push("Win");
-      parts.push(keyName);
-      commitRecordedKey(parts.join(" + "));
-      return;
-    }
-  }
-
-  const activePrimary = getPrimaryModifier();
-  const isCustomPrefixKey =
-    keyName === "NumLock" ||
-    (!isStandardModifierKey(activePrimary) && normalizeModToken(keyName) === normalizeModToken(activePrimary));
-
-  if (isCustomPrefixKey && !heldCustomModifier) {
-    heldCustomModifier = keyName;
-    return;
-  }
-
-  if (isStandardModifierKey(keyName)) {
-    return;
-  }
-
-  const parts = [];
-  if (heldCustomModifier && normalizeModToken(heldCustomModifier) !== normalizeModToken(keyName)) {
-    parts.push(heldCustomModifier);
-  }
-  if (e.ctrlKey) parts.push("Ctrl");
-  if (e.altKey && normalizeModToken(heldCustomModifier) !== "lalt") parts.push("Alt");
-  if (e.shiftKey) parts.push("Shift");
-  if (e.metaKey) parts.push("Win");
-
-  parts.push(keyName);
-  commitRecordedKey(parts.join(" + "));
-});
+}
 
 if (window.chrome && window.chrome.webview) {
   window.chrome.webview.addEventListener("message", (event) => {
-    let msg = event.data;
-    if (typeof msg === "string") {
-      try { msg = JSON.parse(msg); } catch (e) {}
-    }
-    if (msg && msg.action === "APP_INFO") {
-      const versionEl = document.getElementById("app-version");
-      if (versionEl) versionEl.textContent = "v" + msg.version;
-    }
-    if (msg && msg.action === "THEME") {
-      applyTheme(msg);
-    }
-    if (msg && msg.action === "AUTOSTART_FAILED") {
-      alert(t("autostartFailed"));
-    }
-    if (msg && msg.action === "SETTINGS_EXPORTED") {
-      if (msg.ok) alert(t("settingsExported", { path: msg.path }));
-      else alert(t("settingsExportFailed"));
-    }
-    if (msg && msg.action === "SETTINGS_IMPORTED") {
-      alert(t("settingsImported"));
-    }
-    if (msg && msg.action === "SETTINGS_IMPORT_FAILED") {
-      alert(t("settingsImportFailed"));
-    }
-    if (msg && msg.action === "RUNNING_APPS_LIST" && Array.isArray(msg.apps)) {
-      runningAppsCache = msg.apps;
-      renderRunningAppsSelect();
-    }
-    if (msg && msg.action === "LOAD_CONFIG" && msg.config) {
-      currentConfig = deepMerge(window.DEFAULT_CONFIG, msg.config);
-      if (currentConfig.language) {
-        currentLang = currentConfig.language;
-      }
-      saveConfigToStorage();
-      applyTheme(lastSystemTheme);
-      setLanguage(currentLang);
-      syncFormValues();
-    }
+    handleAhkMessage(event.data);
   });
 }
 

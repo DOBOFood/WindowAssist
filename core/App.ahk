@@ -50,6 +50,7 @@ class App {
         OverviewController.Shutdown()
         RadialMenu.Shutdown()
         WheelSwitcher.Shutdown()
+        try LayerPeeker.Reset()
         CaptureEngine.Shutdown()
         OsdRenderer.Shutdown()
 
@@ -189,6 +190,27 @@ class OsdRenderer {
             borderColor: borderColor,
             borderWidth: borderWidth,
             cornerRadius: cornerRadius
+        }
+    }
+
+    static ResolveRadialStyle() {
+        bgColor := this.NormalizeHex(ConfigManager.Get("appearance.radialMenu.backgroundColor", "#1A1A1A"), "#1A1A1A")
+        bgOpacity := this.ClampInt(ConfigManager.Get("appearance.radialMenu.backgroundOpacity", 94), 0, 100, 94)
+        fillOpacity := this.ClampInt(ConfigManager.Get("appearance.radialMenu.fillOpacity", 100), 0, 100, 100)
+        textColor := this.NormalizeHex(ConfigManager.Get("appearance.radialMenu.textColor", "#FFFFFF"), "#FFFFFF")
+        borderColor := this.NormalizeHex(ConfigManager.Get("appearance.radialMenu.borderColor", "#3D3D3D"), "#3D3D3D")
+        accentColor := this.NormalizeHex(ConfigManager.Get("appearance.radialMenu.accentColor", "#0078D7"), "#0078D7")
+
+        return {
+            bgColor: bgColor,
+            bgOpacity: bgOpacity,
+            opacityFactor: bgOpacity / 100.0,
+            bgAlpha: Round(bgOpacity * 2.55),
+            fillOpacity: fillOpacity,
+            fillFactor: fillOpacity / 100.0,
+            textColor: textColor,
+            borderColor: borderColor,
+            accentColor: accentColor
         }
     }
 

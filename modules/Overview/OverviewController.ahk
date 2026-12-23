@@ -164,6 +164,8 @@ class OverviewController {
         if (this.isOpen)
             return
 
+        if (LayerPeeker.IsActive())
+            LayerPeeker.Cancel()
         RadialMenu.Cancel()
         WheelSwitcher.Cancel()
 

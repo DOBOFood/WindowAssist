@@ -145,6 +145,8 @@ class CrossWorkspaceAltTab {
     }
 
     static Cycle(direction := 1) {
+        if (LayerPeeker.IsActive())
+            return
         if (!this.isShowing) {
             this.BuildCandidateList()
             if (this.entries.Length == 0)

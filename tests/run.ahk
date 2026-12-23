@@ -1,11 +1,11 @@
 #Requires AutoHotkey v2.0
-#Warn All, Off
-#SingleInstance Force
+#Warn All, StdOut
+#SingleInstance Off
 
 OnError(OnTestError)
 OnTestError(err, mode) {
     msg := "ERROR: " err.Message " at " err.File ":" err.Line "`n"
-    try FileAppend(msg, "**")
+    try FileAppend(msg, "*")
     try FileDelete(A_ScriptDir "\last-run.txt")
     try FileAppend("FAIL - " msg, A_ScriptDir "\last-run.txt", "UTF-8-RAW")
     ExitApp(1)
@@ -20,6 +20,7 @@ OnTestError(err, mode) {
 
 #Include ..\Lib\JSON.ahk
 #Include ..\core\Globals.ahk
+#Include ..\core\Win32API.ahk
 #Include ..\core\App.ahk
 #Include ..\core\ErrorLogger.ahk
 #Include ..\core\Autostart.ahk
@@ -33,7 +34,9 @@ OnTestError(err, mode) {
 #Include ..\modules\Workspaces\WheelSwitcher.ahk
 #Include ..\modules\Workspaces\RadialMenu.ahk
 #Include ..\modules\Workspaces\AppRules.ahk
+#Include ..\modules\TitleBar\TitleBarEngine.ahk
 #Include ..\modules\Overview\OverviewController.ahk
+#Include ..\modules\Peeker\LayerPeeker.ahk
 #Include ..\input\HotkeyManager.ahk
 
 global gRun := 0
@@ -447,7 +450,7 @@ AssertEq(
 )
 
 if (A_AhkPath != "") {
-    genExit := RunWait('"' A_AhkPath '" "' A_ScriptDir '\..\tools\gen_defaults.ahk" check', , "Hide")
+    genExit := RunWait('"' A_AhkPath '" /ErrorStdOut=UTF-8 /force "' A_ScriptDir '\..\tools\gen_defaults.ahk" check', , "Hide")
     AssertEq("web/js/defaults.js is generated and current", genExit, 0)
 }
 
@@ -583,6 +586,8 @@ if (A_ComSpec != "")
 if nodeFound {
     i18nExit := RunWait('"' A_ComSpec '" /c node "' A_ScriptDir '\..\tools\check_i18n.js"', , "Hide")
     AssertEq("translation key sets match English", i18nExit, 0)
+    peekerUiExit := RunWait('"' A_ComSpec '" /c node "' A_ScriptDir '\..\tools\check_peeker_ui.js"', , "Hide")
+    AssertEq("peeker UI checks pass", peekerUiExit, 0)
 }
 
 ; ------------------------------------------------------- Alt+Tab pending MRU
@@ -757,13 +762,14 @@ for key in ["groupWheelSwitch", "wheelDeferUntilRelease", "wheelDeferUntilReleas
     AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
 }
 
-; ----------------------------------------------------- RadialMenu & Schema v4
+; ----------------------------------------------------- RadialMenu & Schema v5
 
-AssertEq("schema version is 4", ConfigManager.SchemaVersion, 4)
+AssertEq("schema version is 5", ConfigManager.SchemaVersion, 5)
 AssertEq("default radial_menu bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["radial_menu"]), '["LAlt + MButton"]')
 AssertEq("default pocket_summon bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["pocket_summon"]), '["LAlt + V"]')
 AssertEq("default radial deadzone", defaults["general"]["radialMenu"]["deadzonePx"], 28)
 AssertEq("default radial radius", defaults["general"]["radialMenu"]["radiusPx"], 132)
+AssertEq("default radial maxWorkspaces", defaults["general"]["radialMenu"]["maxWorkspaces"], 8)
 
 v3Def := Map(
     "configVersion", 3,
@@ -776,15 +782,83 @@ v3Def := Map(
         )
     )
 )
-AssertTrue("schema v3 migrates to v4", ConfigManager.Migrate(v3Def))
+AssertTrue("schema v3 migrates to v5", ConfigManager.Migrate(v3Def))
 AssertEq("v4 migrates default pocket_summon", JSON.Dump(v3Def["hotkeys"]["profiles"]["default"]["pocket_summon"]), '["NumLock + V"]')
 AssertEq("v4 adds radial_menu to default", JSON.Dump(v3Def["hotkeys"]["profiles"]["default"]["radial_menu"]), '["NumLock + MButton"]')
 AssertEq("v4 preserves custom pocket_summon", JSON.Dump(v3Def["hotkeys"]["profiles"]["custom"]["pocket_summon"]), '["Ctrl + P"]')
 AssertEq("v4 adds radial_menu to custom", JSON.Dump(v3Def["hotkeys"]["profiles"]["custom"]["radial_menu"]), '["NumLock + MButton"]')
 AssertEq("v4 migrates altprof pocket_summon", JSON.Dump(v3Def["hotkeys"]["profiles"]["altprof"]["pocket_summon"]), '["CapsLock + V"]')
 AssertEq("v4 adds altprof radial_menu", JSON.Dump(v3Def["hotkeys"]["profiles"]["altprof"]["radial_menu"]), '["CapsLock + MButton"]')
-AssertEq("v4 stamps schema version", v3Def["configVersion"], 4)
-AssertTrue("v4 migration is idempotent", !ConfigManager.Migrate(v3Def))
+AssertEq("v3 migration stamps schema version 5", v3Def["configVersion"], 5)
+AssertTrue("v3->v5 migration is idempotent", !ConfigManager.Migrate(v3Def))
+
+; Schema v4 -> v5 migration + numeric activeProfile
+v4Cfg := Map(
+    "configVersion", 4,
+    "hotkeys", Map(
+        "activeProfile", 1,
+        "primaryModifiers", Map("1", "NumLock"),
+        "profiles", Map(
+            "1", Map(
+                "__PRIMARY_MODIFIER__", ["LAlt"],
+                "window_mouse_modifier", ["NumLock"],
+                "window_close", ["LAlt + Alt + Q"]
+            )
+        )
+    ),
+    "appearance", Map(
+        "osd", Map("backgroundColor", "#223344", "backgroundOpacity", 100, "textColor", "#EEEEEE", "borderColor", "#556677"),
+        "colors", Map("workspaceBorderHover", "#12AB34")
+    )
+)
+AssertTrue("schema v4 migrates to v5", ConfigManager.Migrate(v4Cfg))
+AssertEq("v4->v5 stamps version 5", v4Cfg["configVersion"], 5)
+AssertEq("v4->v5 normalizes numeric activeProfile type", Type(v4Cfg["hotkeys"]["activeProfile"]), "String")
+AssertEq("v4->v5 normalizes numeric activeProfile value", v4Cfg["hotkeys"]["activeProfile"], "1")
+AssertEq("v4->v5 initializes peeker mode", v4Cfg["general"]["peeker"]["mode"], "new")
+AssertTrue("v4->v5 removes __PRIMARY_MODIFIER__", !v4Cfg["hotkeys"]["profiles"]["1"].Has("__PRIMARY_MODIFIER__"))
+AssertEq("v4->v5 adds default layer_peeker", JSON.Dump(v4Cfg["hotkeys"]["profiles"]["1"]["layer_peeker"]), '["Alt + Ctrl"]')
+AssertEq("v4->v5 synthesizes legacy_peeker from mouse modifier", JSON.Dump(v4Cfg["hotkeys"]["profiles"]["1"]["legacy_peeker"]), '["NumLock + LButton"]')
+AssertEq("v4->v5 deduplicates LAlt + Alt", JSON.Dump(v4Cfg["hotkeys"]["profiles"]["1"]["window_close"]), '["LAlt + Q"]')
+AssertEq("v4->v5 snapshots radial bgColor", v4Cfg["appearance"]["radialMenu"]["backgroundColor"], "#223344")
+AssertEq("v4->v5 clamps radial bgOpacity to 94", v4Cfg["appearance"]["radialMenu"]["backgroundOpacity"], 94)
+AssertEq("v4->v5 snapshots radial accentColor", v4Cfg["appearance"]["radialMenu"]["accentColor"], "#12AB34")
+AssertTrue("v4->v5 migration is idempotent", !ConfigManager.Migrate(v4Cfg))
+
+; Schema v6 -> v5 downgrade/cleanup migration
+v6Cfg := Map(
+    "configVersion", 6,
+    "general", Map("peeker", Map("mode", "bogus")),
+    "appearance", Map("radialMenu", Map("design", "glass", "backgroundColor", "#1A1A1A")),
+    "hotkeys", Map(
+        "activeProfile", 1,
+        "profiles", Map("1", Map("__PRIMARY_MODIFIER__", ["LAlt"], "layer_peeker", ["Ctrl + Shift"]))
+    )
+)
+AssertTrue("schema v6 migrates down to v5", ConfigManager.Migrate(v6Cfg))
+AssertEq("v6->v5 stamps version 5", v6Cfg["configVersion"], 5)
+AssertEq("v6->v5 resets invalid peeker mode", v6Cfg["general"]["peeker"]["mode"], "new")
+AssertTrue("v6->v5 strips radialMenu.design", !v6Cfg["appearance"]["radialMenu"].Has("design"))
+AssertTrue("v6->v5 strips __PRIMARY_MODIFIER__", !v6Cfg["hotkeys"]["profiles"]["1"].Has("__PRIMARY_MODIFIER__"))
+AssertEq("v6->v5 keeps custom layer_peeker", JSON.Dump(v6Cfg["hotkeys"]["profiles"]["1"]["layer_peeker"]), '["Ctrl + Shift"]')
+AssertEq("v6->v5 adds fallback legacy_peeker", JSON.Dump(v6Cfg["hotkeys"]["profiles"]["1"]["legacy_peeker"]), '["LAlt + LButton"]')
+AssertTrue("v6->v5 migration is idempotent", !ConfigManager.Migrate(v6Cfg))
+
+; PrepareImported & HotkeyManager with numeric activeProfile 1
+impNum := ConfigManager.PrepareImported(Map(
+    "hotkeys", Map(
+        "activeProfile", 1,
+        "primaryModifiers", Map("1", "NumLock"),
+        "profiles", Map("1", Map("window_close", ["NumLock + Q"]))
+    )
+))
+AssertEq("PrepareImported normalizes activeProfile type", Type(impNum["hotkeys"]["activeProfile"]), "String")
+AssertEq("PrepareImported normalizes activeProfile value", impNum["hotkeys"]["activeProfile"], "1")
+ConfigManager.configData := impNum
+AssertEq("HotkeyManager activeProfile stringifies numeric 1", HotkeyManager.GetActiveProfileName(), "1")
+AssertEq("HotkeyManager GetPrimaryModifier reads profile 1", HotkeyManager.GetPrimaryModifier(), "NumLock")
+AssertTrue("HotkeyManager _GetProfileBinds resolves profile 1", HotkeyManager._GetProfileBinds().Has("window_close"))
+ConfigManager.configData := Map()
 
 ; HitTest
 AssertEq("radial deadzone center", RadialMenu.HitTest(0, 0, 6, 28), 0)
@@ -802,8 +876,55 @@ AssertEq("radial 6-ws lower-right", RadialMenu.HitTest(52, 30, 6, 28), 3)
 AssertEq("radial 6-ws down", RadialMenu.HitTest(0, 60, 6, 28), 4)
 AssertEq("radial 6-ws lower-left", RadialMenu.HitTest(-52, 30, 6, 28), 5)
 AssertEq("radial 6-ws upper-left", RadialMenu.HitTest(-52, -30, 6, 28), 6)
-; Clamp max 8 sectors
-AssertEq("radial 9-ws clamps to 8 max", RadialMenu.HitTest(-35, -50, 9, 28), 8)
+; 9 sectors + 10->9 clamp
+AssertEq("radial 9-ws sector 1", RadialMenu.HitTest(0, -60, 9, 28), 1)
+AssertEq("radial 9-ws sector 2", RadialMenu.HitTest(39, -46, 9, 28), 2)
+AssertEq("radial 9-ws sector 3", RadialMenu.HitTest(59, -10, 9, 28), 3)
+AssertEq("radial 9-ws sector 4", RadialMenu.HitTest(52, 30, 9, 28), 4)
+AssertEq("radial 9-ws sector 5", RadialMenu.HitTest(21, 56, 9, 28), 5)
+AssertEq("radial 9-ws sector 6", RadialMenu.HitTest(-21, 56, 9, 28), 6)
+AssertEq("radial 9-ws sector 7", RadialMenu.HitTest(-52, 30, 9, 28), 7)
+AssertEq("radial 9-ws sector 8", RadialMenu.HitTest(-59, -10, 9, 28), 8)
+AssertEq("radial 9-ws sector 9", RadialMenu.HitTest(-39, -46, 9, 28), 9)
+AssertEq("radial 10-ws clamps to 9", RadialMenu.HitTest(-39, -46, 10, 28), 9)
+
+; OsdRenderer.ResolveRadialStyle()
+ConfigManager.configData := Map()
+radDef := OsdRenderer.ResolveRadialStyle()
+AssertEq("radial style default bgColor", radDef.bgColor, "#1A1A1A")
+AssertEq("radial style default bgOpacity", radDef.bgOpacity, 94)
+AssertEq("radial style default bgAlpha", radDef.bgAlpha, Round(94 * 2.55))
+AssertEq("radial style default fillOpacity", radDef.fillOpacity, 100)
+AssertEq("radial style default fillFactor", radDef.fillFactor, 1.0)
+AssertEq("radial style default textColor", radDef.textColor, "#FFFFFF")
+AssertEq("radial style default borderColor", radDef.borderColor, "#3D3D3D")
+AssertEq("radial style default accentColor", radDef.accentColor, "#0078D7")
+
+ConfigManager.configData := Map("appearance", Map("radialMenu", Map(
+    "backgroundColor", "#112233",
+    "backgroundOpacity", 150,
+    "fillOpacity", 150,
+    "textColor", "aabbcc",
+    "borderColor", "bad",
+    "accentColor", "#ff5500"
+)))
+radCust := OsdRenderer.ResolveRadialStyle()
+AssertEq("radial style custom bgColor", radCust.bgColor, "#112233")
+AssertEq("radial style clamps opacity high", radCust.bgOpacity, 100)
+AssertEq("radial style clamps fillOpacity high", radCust.fillOpacity, 100)
+AssertEq("radial style normalizes bare hex", radCust.textColor, "#AABBCC")
+AssertEq("radial style invalid borderColor falls back", radCust.borderColor, "#3D3D3D")
+AssertEq("radial style uppercases accentColor", radCust.accentColor, "#FF5500")
+
+ConfigManager.configData := Map("appearance", Map("radialMenu", Map("fillOpacity", -10)))
+radZero := OsdRenderer.ResolveRadialStyle()
+AssertEq("radial style clamps fillOpacity low", radZero.fillOpacity, 0)
+AssertEq("radial style fillFactor 0", radZero.fillFactor, 0.0)
+
+ConfigManager.configData := Map("appearance", Map("radialMenu", Map("fillOpacity", "bad")))
+radBad := OsdRenderer.ResolveRadialStyle()
+AssertEq("radial style invalid fillOpacity falls back", radBad.fillOpacity, 100)
+ConfigManager.configData := Map()
 
 ; ClampCenterToMonitor
 cl1 := RadialMenu.ClampCenterToMonitor(5, 5, 132, 0, 0, 2560, 1440, 8)
@@ -850,12 +971,236 @@ AssertEq("extract trigger ~*XButton1", RadialMenu.ExtractTriggerKey("~*XButton1"
 AssertEq("extract trigger F4", RadialMenu.ExtractTriggerKey("F4"), "F4")
 
 AssertTrue("settings JS registers radial_menu", InStr(settingsJs, '"radial_menu"') > 0)
+AssertTrue("settings JS registers layer_peeker", InStr(settingsJs, '"layer_peeker"') > 0)
+AssertTrue("settings JS registers legacy_peeker", InStr(settingsJs, '"legacy_peeker"') > 0)
 AssertTrue("settings expose radial deadzone", InStr(settingsHtmlText, 'id="gen_radial_deadzonePx"') > 0)
 AssertTrue("settings expose radial radius", InStr(settingsHtmlText, 'id="gen_radial_radiusPx"') > 0)
+AssertTrue("settings expose radial maxWorkspaces", InStr(settingsHtmlText, 'id="gen_radial_maxWorkspaces"') > 0)
+AssertTrue("settings omit #app_radial_design", !InStr(settingsHtmlText, 'id="app_radial_design"') && !InStr(settingsHtmlText, "appearance.radialMenu.design"))
+AssertTrue("defaults.js omits radialMenu.design", !InStr(jsDefaults, '"design"', , InStr(jsDefaults, '"radialMenu"')))
+for ctrlId in ["col_radial_bgColor", "app_radial_bgOpacity", "col_radial_textColor",
+               "col_radial_borderColor", "col_radial_accentColor",
+               "gen_peeker_mode", "gen_peeker_activateByModifierClick", "gen_peeker_hoverAutoSelect"] {
+    AssertTrue("settings expose control " ctrlId, InStr(settingsHtmlText, 'id="' ctrlId '"') > 0)
+}
 for key in ["act_radial_menu", "act_radial_menu_desc", "groupRadialMenu",
-            "radialDeadzonePx", "radialDeadzonePx_desc", "radialRadiusPx", "radialRadiusPx_desc"] {
+            "radialDeadzonePx", "radialDeadzonePx_desc", "radialRadiusPx", "radialRadiusPx_desc",
+            "radialMaxWorkspaces", "radialMaxWorkspaces_desc", "groupRadialDesign",
+            "radialBgColor", "radialBgColor_desc", "radialBgOpacity", "radialBgOpacity_desc",
+            "radialTextColor", "radialTextColor_desc", "radialBorderColor", "radialBorderColor_desc",
+            "radialAccentColor", "radialAccentColor_desc",
+            "act_layer_peeker", "act_layer_peeker_desc", "act_legacy_peeker", "act_legacy_peeker_desc",
+            "groupPeeker", "peekerMode", "peekerMode_desc", "peekerMode_new", "peekerMode_legacy",
+            "peekerActivateByClick", "peekerActivateByClick_desc",
+            "peekerHoverAutoSelect", "peekerHoverAutoSelect_desc",
+            "peekerBindBlockedByClick", "peekerBindDisabledByMode"] {
     AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
 }
+
+; ----------------------------------------------------- Peeker & Border-Crossing
+
+ConfigManager.configData := Map()
+AssertEq("peeker mode defaults to new", HotkeyManager.GetPeekerMode(), "new")
+AssertTrue("modifier+click disabled by default", !HotkeyManager.IsPeekerModifierClickEnabled())
+
+ConfigManager.configData := Map("general", Map("peeker", Map("mode", "bogus", "activateByModifierClick", true)))
+AssertEq("invalid peeker mode falls back to new", HotkeyManager.GetPeekerMode(), "new")
+AssertTrue("modifier+click active in new mode", HotkeyManager.IsPeekerModifierClickEnabled())
+
+ConfigManager.configData := Map("general", Map("peeker", Map("mode", "legacy", "activateByModifierClick", true)))
+AssertEq("legacy peeker mode recognized", HotkeyManager.GetPeekerMode(), "legacy")
+AssertTrue("modifier+click disabled in legacy mode", !HotkeyManager.IsPeekerModifierClickEnabled())
+
+; MatchMouseDragTapAction (new click vs legacy vs disabled)
+ConfigManager.configData := Map(
+    "general", Map("peeker", Map("mode", "new", "activateByModifierClick", false)),
+    "hotkeys", Map("activeProfile", "default", "profiles", Map("default", Map("window_mouse_modifier", ["NumLock"], "legacy_peeker", ["NumLock + LButton"])))
+)
+AssertEq("new mode without modifier+click ignores LButton tap", HotkeyManager.MatchMouseDragTapAction("NumLock", "LButton", (k) => (k == "NumLock")), 0)
+
+ConfigManager.configData["general"]["peeker"]["activateByModifierClick"] := true
+newTap := HotkeyManager.MatchMouseDragTapAction("NumLock", "LButton", (k) => (k == "NumLock"))
+AssertTrue("new mode with modifier+click triggers new_click", (newTap is Map) && newTap["kind"] == "new_click" && newTap["shortcut"] == "NumLock")
+AssertEq("new mode with modifier+click ignores RButton tap", HotkeyManager.MatchMouseDragTapAction("NumLock", "RButton", (k) => (k == "NumLock")), 0)
+
+ConfigManager.configData["general"]["peeker"]["mode"] := "legacy"
+legTap := HotkeyManager.MatchMouseDragTapAction("NumLock", "LButton", (k) => (k == "NumLock"))
+AssertTrue("legacy mode matches legacy_peeker LButton tap", (legTap is Map) && legTap["kind"] == "legacy" && legTap["shortcut"] == "NumLock + LButton")
+AssertEq("legacy mode ignores unmatched RButton tap", HotkeyManager.MatchMouseDragTapAction("NumLock", "RButton", (k) => (k == "NumLock")), 0)
+
+; Token helpers & lock state tracking
+AssertTrue("Alt + Ctrl is pure modifier shortcut", HotkeyManager.IsPureModifierShortcut("Alt + Ctrl"))
+AssertTrue("NumLock is pure modifier shortcut", HotkeyManager.IsPureModifierShortcut("NumLock"))
+AssertTrue("LAlt + Q is not pure modifier shortcut", !HotkeyManager.IsPureModifierShortcut("LAlt + Q"))
+AssertTrue("NumLock is lock token", HotkeyManager.IsLockToken("numlock"))
+AssertTrue("ShortcutContainsToken matches generic Alt for LAlt", HotkeyManager.ShortcutContainsToken("Alt + Ctrl", "LAlt"))
+AssertTrue("ShortcutContainsToken matches NumLock", HotkeyManager.ShortcutContainsToken("NumLock", "NumLock"))
+
+HotkeyManager.lockHeld := Map()
+HotkeyManager.lockTapUsed := Map()
+HotkeyManager._OnLockKeyDown("NumLock", false, false, false)
+AssertTrue("lockHeld tracks NumLock down", HotkeyManager.lockHeld.Get("NumLock", false))
+HotkeyManager.MarkActiveLocksUsed()
+AssertTrue("MarkActiveLocksUsed marks held NumLock", HotkeyManager.lockTapUsed.Get("NumLock", false))
+HotkeyManager._OnLockKeyUp("NumLock", false, false, false)
+AssertTrue("lockHeld clears NumLock on up", !HotkeyManager.lockHeld.Get("NumLock", false))
+AssertTrue("lockTapUsed clears NumLock on up", !HotkeyManager.lockTapUsed.Get("NumLock", false))
+
+; SortPreviewByArea & HitTestPreview / HitTestAllPreview
+pkItems := [
+    { hwnd: 100, rect: { x: 0, y: 0, w: 400, h: 300 }, origZ: 1, isTopMost: false, alphaModified: true },
+    { hwnd: 200, rect: { x: 50, y: 50, w: 100, h: 100 }, origZ: 2, isTopMost: false, alphaModified: true },
+    { hwnd: 300, rect: { x: 10, y: 10, w: 100, h: 100 }, origZ: 3, isTopMost: true, alphaModified: false }
+]
+pkSorted := LayerPeeker.SortPreviewByArea(pkItems)
+AssertEq("SortPreviewByArea puts smaller area first", pkSorted[1].hwnd, 200)
+AssertEq("SortPreviewByArea preserves input order on area tie", pkSorted[2].hwnd, 300)
+AssertEq("SortPreviewByArea puts largest last", pkSorted[3].hwnd, 100)
+AssertEq("HitTestPreview picks first hit", LayerPeeker.HitTestPreview(75, 75, pkSorted), 200)
+AssertEq("HitTestAllPreview returns all hits in order", JSON.Dump(LayerPeeker.HitTestAllPreview(75, 75, pkSorted)), "[200, 300, 100]")
+AssertEq("HitTestPreview returns 0 outside rects", LayerPeeker.HitTestPreview(999, 999, pkSorted), 0)
+
+; Border-Crossing PickHoverCrossingTarget
+prevInside := Map(100, true)
+AssertEq("border-crossing switches when entering new window", LayerPeeker.PickHoverCrossingTarget([200, 100], prevInside, pkSorted, 100), 200)
+prevInside2 := Map(200, true, 100, true)
+AssertEq("border-crossing preserves current selection when no border crossed", LayerPeeker.PickHoverCrossingTarget([200, 100], prevInside2, [100, 200], 200), 0)
+AssertEq("border-crossing falls back to topmost remaining when leaving selected", LayerPeeker.PickHoverCrossingTarget([100], prevInside2, [200, 100], 200), 100)
+AssertEq("border-crossing returns 0 when leaving all windows", LayerPeeker.PickHoverCrossingTarget([], prevInside2, [200, 100], 200), 0)
+
+; BuildRestorePlan (normal confirm vs cancelled)
+planConfirm := LayerPeeker.BuildRestorePlan(pkSorted, 200, false)
+AssertEq("BuildRestorePlan confirm activateHwnd", planConfirm.activateHwnd, 200)
+AssertEq("BuildRestorePlan confirm removeTopMost skips orig topmost", JSON.Dump(planConfirm.removeTopMost), "[100, 200]")
+AssertEq("BuildRestorePlan confirm restoreNormal skips selected and topmost", JSON.Dump(planConfirm.restoreNormal), "[100]")
+AssertEq("BuildRestorePlan confirm restoreAlpha preserves origZ order", planConfirm.restoreAlpha[1].hwnd, 100)
+
+planCancel := LayerPeeker.BuildRestorePlan(pkSorted, 200, true)
+AssertEq("BuildRestorePlan cancel clears activateHwnd", planCancel.activateHwnd, 0)
+AssertEq("BuildRestorePlan cancel restores all non-topmost", JSON.Dump(planCancel.restoreNormal), "[100, 200]")
+
+; BuildRestorePlan with origZOrder (restorePlacements)
+pkEntriesZ := [
+    { hwnd: 1001, origZ: 2, isTopMost: false },
+    { hwnd: 1002, origZ: 3, isTopMost: false },
+    { hwnd: 1003, origZ: 4, isTopMost: false }
+]
+; Scenario 1: [MaxWin, F1, F2, F3], selected=F2, cancelled=false
+planZ1 := LayerPeeker.BuildRestorePlan(pkEntriesZ, 1002, false, [9001, 1001, 1002, 1003])
+AssertEq("BuildRestorePlan Z1 activateHwnd", planZ1.activateHwnd, 1002)
+AssertEq("BuildRestorePlan Z1 count", planZ1.restorePlacements.Length, 2)
+AssertEq("BuildRestorePlan Z1 F1 hwnd", planZ1.restorePlacements[1].hwnd, 1001)
+AssertEq("BuildRestorePlan Z1 F1 under MaxWin", planZ1.restorePlacements[1].insertAfter, 9001)
+AssertEq("BuildRestorePlan Z1 F3 hwnd", planZ1.restorePlacements[2].hwnd, 1003)
+AssertEq("BuildRestorePlan Z1 F3 under F1", planZ1.restorePlacements[2].insertAfter, 1001)
+
+; Scenario 2: [F1, MaxWin, F2, MaxWin2, F3], selected=F2, cancelled=false
+planZ2 := LayerPeeker.BuildRestorePlan(pkEntriesZ, 1002, false, [1001, 9001, 1002, 9002, 1003])
+AssertEq("BuildRestorePlan Z2 count", planZ2.restorePlacements.Length, 2)
+AssertEq("BuildRestorePlan Z2 F1 hwnd", planZ2.restorePlacements[1].hwnd, 1001)
+AssertEq("BuildRestorePlan Z2 F1 at HWND_TOP", planZ2.restorePlacements[1].insertAfter, 0)
+AssertEq("BuildRestorePlan Z2 F3 hwnd", planZ2.restorePlacements[2].hwnd, 1003)
+AssertEq("BuildRestorePlan Z2 F3 under MaxWin2", planZ2.restorePlacements[2].insertAfter, 9002)
+
+; Scenario 3: [MaxWin, F1, F2], selected=F1, cancelled=true
+pkEntriesZ3 := [
+    { hwnd: 1001, origZ: 2, isTopMost: false },
+    { hwnd: 1002, origZ: 3, isTopMost: false }
+]
+planZ3 := LayerPeeker.BuildRestorePlan(pkEntriesZ3, 1001, true, [9001, 1001, 1002])
+AssertEq("BuildRestorePlan Z3 cancel activateHwnd", planZ3.activateHwnd, 0)
+AssertEq("BuildRestorePlan Z3 count", planZ3.restorePlacements.Length, 2)
+AssertEq("BuildRestorePlan Z3 F1 under MaxWin", planZ3.restorePlacements[1].hwnd, 1001)
+AssertEq("BuildRestorePlan Z3 F1 insertAfter MaxWin", planZ3.restorePlacements[1].insertAfter, 9001)
+AssertEq("BuildRestorePlan Z3 F2 under F1", planZ3.restorePlacements[2].hwnd, 1002)
+AssertEq("BuildRestorePlan Z3 F2 insertAfter F1", planZ3.restorePlacements[2].insertAfter, 1001)
+
+; Scenario 4: [T1, MaxWin, F1, F2] where T1 is orig topmost, selected=F2
+pkEntriesZ4 := [
+    { hwnd: 2001, origZ: 1, isTopMost: true },
+    { hwnd: 1001, origZ: 3, isTopMost: false },
+    { hwnd: 1002, origZ: 4, isTopMost: false }
+]
+planZ4 := LayerPeeker.BuildRestorePlan(pkEntriesZ4, 1002, false, [2001, 9001, 1001, 1002])
+AssertEq("BuildRestorePlan Z4 count", planZ4.restorePlacements.Length, 1)
+AssertEq("BuildRestorePlan Z4 F1 hwnd", planZ4.restorePlacements[1].hwnd, 1001)
+AssertEq("BuildRestorePlan Z4 F1 under MaxWin not T1", planZ4.restorePlacements[1].insertAfter, 9001)
+
+; LayerPeeker Start / Wheel / OnTriggerKeyUp / Cancel + SuppressedRelease with mock ops
+pkState := { held: true, restored: 0, activated: 0 }
+pkOps := {
+    hoverAutoSelect: false,
+    isShortcutHeld: (_, sc) => pkState.held,
+    getCursor: (*) => { x: 75, y: 75 },
+    isAlive: (_, h) => true,
+    collect: (*) => {
+        entries: [
+            { hwnd: 11, rect: { x: 0, y: 0, w: 400, h: 300 }, origZ: 1, origExStyle: 0, isTopMost: false, origLayered: false, hasAlpha: false, origAlpha: 255, canDim: true },
+            { hwnd: 22, rect: { x: 50, y: 50, w: 120, h: 120 }, origZ: 2, origExStyle: 0, isTopMost: false, origLayered: false, hasAlpha: false, origAlpha: 255, canDim: true }
+        ],
+        zOrder: [11, 22]
+    },
+    getForeground: (*) => 11,
+    maskAlt: (*) => 0,
+    applyPreviewOrder: (*) => 0,
+    applyOpacity: (*) => 0,
+    showBorder: (*) => 0,
+    hideBorder: (*) => 0,
+    restore: (_, plan) => (pkState.restored := plan),
+    activate: (_, h) => (pkState.activated := h)
+}
+LayerPeeker.Reset()
+AssertTrue("LayerPeeker.Start activates with mock ops", LayerPeeker.Start("NumLock", pkOps, true))
+AssertTrue("LayerPeeker.IsActive is true after Start", LayerPeeker.IsActive())
+AssertEq("LayerPeeker initial selection hits smallest under cursor", LayerPeeker.selectedHwnd, 22)
+LayerPeeker.OnPreviewWheel(1)
+AssertEq("LayerPeeker wheel cycles to next window", LayerPeeker.selectedHwnd, 11)
+pkState.held := false
+AssertTrue("LayerPeeker OnTriggerKeyUp ends preview on NumLock release", LayerPeeker.OnTriggerKeyUp("NumLock"))
+AssertTrue("LayerPeeker inactive after release", !LayerPeeker.IsActive())
+AssertEq("LayerPeeker activates cycled window on confirm", pkState.activated, 11)
+AssertTrue("LayerPeeker restore plan populated on confirm", IsObject(pkState.restored) && pkState.restored.activateHwnd == 11)
+
+pkState.held := true
+pkState.activated := 0
+pkState.restored := 0
+AssertTrue("LayerPeeker restarts cleanly", LayerPeeker.Start("Alt + Ctrl", pkOps, false))
+AssertTrue("LayerPeeker.Cancel succeeds", LayerPeeker.Cancel())
+AssertTrue("LayerPeeker inactive after Cancel", !LayerPeeker.IsActive())
+AssertEq("LayerPeeker Cancel does not activate selection", pkState.activated, 0)
+AssertTrue("LayerPeeker Cancel restore plan clears activateHwnd", IsObject(pkState.restored) && pkState.restored.activateHwnd == 0)
+AssertTrue("LayerPeeker suppresses held shortcut after Cancel", LayerPeeker.HasSuppressedShortcut())
+AssertTrue("LayerPeeker blocks restart while shortcut still held", !LayerPeeker.Start("Alt + Ctrl", pkOps, false))
+pkState.held := false
+AssertTrue("CheckSuppressedRelease clears suppression on key up", LayerPeeker.CheckSuppressedRelease(pkOps))
+AssertTrue("HasSuppressedShortcut false after release", !LayerPeeker.HasSuppressedShortcut())
+LayerPeeker.Reset()
+
+pkDeadAlive := Map(11, true, 22, true)
+pkDeadOps := {
+    hoverAutoSelect: false,
+    isShortcutHeld: (_, sc) => true,
+    getCursor: (*) => { x: 75, y: 75 },
+    isAlive: (_, h) => pkDeadAlive.Get(h, false),
+    collect: pkOps.collect,
+    getForeground: pkOps.getForeground,
+    maskAlt: pkOps.maskAlt,
+    applyPreviewOrder: pkOps.applyPreviewOrder,
+    applyOpacity: pkOps.applyOpacity,
+    showBorder: pkOps.showBorder,
+    hideBorder: pkOps.hideBorder,
+    restore: pkOps.restore,
+    activate: pkOps.activate
+}
+AssertTrue("LayerPeeker starts for dead-window test", LayerPeeker.Start("NumLock", pkDeadOps, true))
+AssertEq("LayerPeeker selects 22 before close", LayerPeeker.selectedHwnd, 22)
+pkDeadAlive[22] := false
+LayerPeeker._PollTick()
+AssertTrue("LayerPeeker cleans dead window when hoverAutoSelect=false", !LayerPeeker.entryByHwnd.Has(22))
+AssertEq("LayerPeeker reselects surviving window when selected closes", LayerPeeker.selectedHwnd, 11)
+AssertTrue("LayerPeeker stays active with remaining window", LayerPeeker.IsActive())
+LayerPeeker.Reset()
+ConfigManager.configData := Map()
 
 ; ------------------------------------------------------------------ AppRules
 

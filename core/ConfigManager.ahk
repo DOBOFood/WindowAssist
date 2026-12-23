@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 
 class ConfigManager {
-    static SchemaVersion := 4
+    static SchemaVersion := 5
     static configPath := A_ScriptDir "\config.json"
     static configData := Map()
 
@@ -41,6 +41,8 @@ class ConfigManager {
                 "profiles", Map(
                     "default", Map(
                         "alt_tab", ["Alt + Tab"],
+                        "layer_peeker", ["Alt + Ctrl"],
+                        "legacy_peeker", ["LAlt + LButton"],
                         "move_window_prefix", ["LAlt + Shift"],
                         "open_settings", ["LAlt + I"],
                         "overview_toggle", ["LAlt + Space"],
@@ -122,9 +124,15 @@ class ConfigManager {
                     "showStripHud", true,
                     "skipEmpty", false
                 ),
+                "peeker", Map(
+                    "mode", "new",
+                    "hoverAutoSelect", false,
+                    "activateByModifierClick", false
+                ),
                 "radialMenu", Map(
                     "deadzonePx", 28,
-                    "radiusPx", 132
+                    "radiusPx", 132,
+                    "maxWorkspaces", 8
                 )
             ),
             "appearance", Map(
@@ -154,6 +162,14 @@ class ConfigManager {
                     "borderWidth", 1,
                     "borderTransparent", false,
                     "cornerRadius", 10
+                ),
+                "radialMenu", Map(
+                    "backgroundColor", "#1A1A1A",
+                    "backgroundOpacity", 94,
+                    "fillOpacity", 100,
+                    "textColor", "#FFFFFF",
+                    "borderColor", "#3D3D3D",
+                    "accentColor", "#0078D7"
                 )
             ),
             "workspaces", Map(
@@ -179,8 +195,10 @@ class ConfigManager {
                     if (!loaded.Has("hotkeys") || !(loaded["hotkeys"] is Map) || !loaded["hotkeys"].Has("profiles")) {
                         loaded["hotkeys"] := defaultConfig["hotkeys"]
                     }
+                    this._NormalizeActiveProfile(loaded)
                     migrated := this.Migrate(loaded)
                     this.configData := this._MergeMaps(defaultConfig, loaded)
+                    this._NormalizeActiveProfile(this.configData)
                     ; Rewrite the file once so the migrated layout is what the user
                     ; (and future migrations) actually see.
                     if (migrated)
@@ -212,6 +230,8 @@ class ConfigManager {
             try version := Integer(config["configVersion"])
         }
 
+        this._NormalizeActiveProfile(config)
+
         if (version < 1) {
             ; The UI always wrote general.titleBar and runtime preferred it, so
             ; legacy values only fill the gaps (visibleHeight lived there).
@@ -231,9 +251,201 @@ class ConfigManager {
         if (version < 4 && this._MigrateRadialMenuDefault(config))
             changed := true
 
+        if (version < 5 || version > this.SchemaVersion) {
+            if (this._MigratePeekerV5(config))
+                changed := true
+            if (this._MigrateRadialAppearanceSnapshot(config))
+                changed := true
+        }
+
         if (!config.Has("configVersion") || version != this.SchemaVersion) {
             config["configVersion"] := this.SchemaVersion
             changed := true
+        }
+
+        return changed
+    }
+
+    static _NormalizeActiveProfile(config) {
+        if (config is Map && config.Has("hotkeys") && config["hotkeys"] is Map && config["hotkeys"].Has("activeProfile"))
+            config["hotkeys"]["activeProfile"] := String(config["hotkeys"]["activeProfile"])
+    }
+
+    static _ClampInt(val, minVal, maxVal, fallback) {
+        try {
+            n := Integer(val)
+        } catch {
+            return fallback
+        }
+        return Min(maxVal, Max(minVal, n))
+    }
+
+    static _NormalizeHex(hex, fallback := "#1A1A1A") {
+        s := Trim(String(hex))
+        if (SubStr(s, 1, 1) == "#")
+            s := SubStr(s, 2)
+        if !RegExMatch(s, "^[0-9A-Fa-f]{6}$")
+            return fallback
+        return "#" StrUpper(s)
+    }
+
+    static _DedupeLAltAltShortcut(sc) {
+        s := Trim(String(sc))
+        if (s == "")
+            return String(sc)
+        parts := StrSplit(s, "+")
+        tokens := []
+        hasLAlt := false
+        hasAlt := false
+        for part in parts {
+            t := Trim(part)
+            if (t == "")
+                continue
+            low := StrLower(t)
+            if (low == "lalt")
+                hasLAlt := true
+            else if (low == "alt")
+                hasAlt := true
+            tokens.Push(t)
+        }
+        if !(hasLAlt && hasAlt)
+            return String(sc)
+        deduped := []
+        for t in tokens {
+            if (StrLower(t) == "alt")
+                continue
+            deduped.Push(t)
+        }
+        out := ""
+        for idx, t in deduped
+            out .= (idx > 1 ? " + " : "") t
+        return out
+    }
+
+    static _MigratePeekerV5(config) {
+        changed := false
+
+        if (!config.Has("general") || !(config["general"] is Map)) {
+            config["general"] := Map()
+            changed := true
+        }
+        gen := config["general"]
+        if (!gen.Has("peeker") || !(gen["peeker"] is Map)) {
+            gen["peeker"] := Map()
+            changed := true
+        }
+        peeker := gen["peeker"]
+        mode := peeker.Has("mode") ? StrLower(Trim(String(peeker["mode"]))) : ""
+        if (mode != "new" && mode != "legacy") {
+            peeker["mode"] := "new"
+            changed := true
+        } else if (peeker["mode"] !== mode) {
+            peeker["mode"] := mode
+            changed := true
+        }
+
+        if (!config.Has("hotkeys") || !(config["hotkeys"] is Map))
+            return changed
+        hotkeys := config["hotkeys"]
+        if (!hotkeys.Has("profiles") || !(hotkeys["profiles"] is Map))
+            return changed
+
+        for _, pMap in hotkeys["profiles"] {
+            if !(pMap is Map)
+                continue
+
+            if (pMap.Has("__PRIMARY_MODIFIER__")) {
+                pMap.Delete("__PRIMARY_MODIFIER__")
+                changed := true
+            }
+
+            if (!pMap.Has("layer_peeker")) {
+                pMap["layer_peeker"] := ["Alt + Ctrl"]
+                changed := true
+            }
+
+            if (!pMap.Has("legacy_peeker")) {
+                legacyBinds := []
+                if (pMap.Has("window_mouse_modifier")) {
+                    wmm := pMap["window_mouse_modifier"]
+                    if (wmm is Array) {
+                        for m in wmm {
+                            mTrim := Trim(String(m))
+                            if (mTrim != "")
+                                legacyBinds.Push(mTrim " + LButton")
+                        }
+                    } else if (wmm is Map) {
+                        for _, m in wmm {
+                            mTrim := Trim(String(m))
+                            if (mTrim != "")
+                                legacyBinds.Push(mTrim " + LButton")
+                        }
+                    } else {
+                        mTrim := Trim(String(wmm))
+                        if (mTrim != "")
+                            legacyBinds.Push(mTrim " + LButton")
+                    }
+                }
+                if (legacyBinds.Length == 0)
+                    legacyBinds := ["LAlt + LButton"]
+                pMap["legacy_peeker"] := legacyBinds
+                changed := true
+            }
+
+            for actionKey, bindVal in pMap {
+                if (bindVal is Array) {
+                    for idx, sc in bindVal {
+                        cleaned := this._DedupeLAltAltShortcut(sc)
+                        if (cleaned != String(sc)) {
+                            bindVal[idx] := cleaned
+                            changed := true
+                        }
+                    }
+                } else if (bindVal is String) {
+                    cleaned := this._DedupeLAltAltShortcut(bindVal)
+                    if (cleaned != bindVal) {
+                        pMap[actionKey] := cleaned
+                        changed := true
+                    }
+                }
+            }
+        }
+
+        return changed
+    }
+
+    static _MigrateRadialAppearanceSnapshot(config) {
+        changed := false
+        if (!config.Has("appearance") || !(config["appearance"] is Map)) {
+            config["appearance"] := Map()
+            changed := true
+        }
+        appCfg := config["appearance"]
+
+        if (!appCfg.Has("radialMenu") || !(appCfg["radialMenu"] is Map)) {
+            osd := (appCfg.Has("osd") && appCfg["osd"] is Map) ? appCfg["osd"] : Map()
+            colors := (appCfg.Has("colors") && appCfg["colors"] is Map) ? appCfg["colors"] : Map()
+
+            bgColor := osd.Has("backgroundColor") ? this._NormalizeHex(osd["backgroundColor"], "#1A1A1A") : "#1A1A1A"
+            textColor := osd.Has("textColor") ? this._NormalizeHex(osd["textColor"], "#FFFFFF") : "#FFFFFF"
+            borderColor := osd.Has("borderColor") ? this._NormalizeHex(osd["borderColor"], "#3D3D3D") : "#3D3D3D"
+            accentColor := colors.Has("workspaceBorderHover") ? this._NormalizeHex(colors["workspaceBorderHover"], "#0078D7") : "#0078D7"
+            bgOpacity := osd.Has("backgroundOpacity") ? this._ClampInt(osd["backgroundOpacity"], 67, 94, 94) : 94
+
+            appCfg["radialMenu"] := Map(
+                "backgroundColor", bgColor,
+                "backgroundOpacity", bgOpacity,
+                "textColor", textColor,
+                "borderColor", borderColor,
+                "accentColor", accentColor
+            )
+            changed := true
+        } else {
+            radialMap := appCfg["radialMenu"]
+            if (radialMap.Has("design")) {
+                radialMap.Delete("design")
+                changed := true
+            }
         }
 
         return changed
@@ -391,10 +603,12 @@ class ConfigManager {
         data := this._NormalizeParsedJSON(data)
         this.Migrate(data)
 
-        defaults := this.GetDefaultConfig()
+        defaultCfg := this.GetDefaultConfig()
         if (!data.Has("hotkeys") || !(data["hotkeys"] is Map))
-            data["hotkeys"] := defaults["hotkeys"]
-        return this._MergeMaps(defaults, data)
+            data["hotkeys"] := defaultCfg["hotkeys"]
+        merged := this._MergeMaps(defaultCfg, data)
+        this._NormalizeActiveProfile(merged)
+        return merged
     }
 
     static Get(keyPath, defaultVal := "") {
@@ -410,6 +624,8 @@ class ConfigManager {
     }
 
     static Set(keyPath, val) {
+        if (keyPath == "hotkeys.activeProfile")
+            val := String(val)
         keys := StrSplit(keyPath, ".")
         curr := this.configData
         lastIdx := keys.Length

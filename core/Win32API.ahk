@@ -48,11 +48,37 @@ class Win32API {
                 return
 
             DllCall("user32\AllowSetForegroundWindow", "int", -1)
-            DllCall("user32\keybd_event", "uchar", 0x12, "uchar", 0, "uint", 0, "uptr", 0)
-            DllCall("user32\keybd_event", "uchar", 0x12, "uchar", 0, "uint", 2, "uptr", 0)
-
             DllCall("user32\SetForegroundWindow", "ptr", hwnd)
-            DllCall("BringWindowToTop", "ptr", hwnd)
+
+            if (DllCall("GetForegroundWindow", "ptr") != hwnd) {
+                fgHwnd := DllCall("GetForegroundWindow", "ptr")
+                curThread := DllCall("kernel32\GetCurrentThreadId", "uint")
+                fgThread := fgHwnd ? DllCall("user32\GetWindowThreadProcessId", "ptr", fgHwnd, "ptr", 0, "uint") : 0
+                targetThread := DllCall("user32\GetWindowThreadProcessId", "ptr", hwnd, "ptr", 0, "uint")
+                attachedFg := false
+                attachedTarget := false
+                try {
+                    if (fgThread && fgThread != curThread)
+                        attachedFg := !!DllCall("user32\AttachThreadInput", "uint", curThread, "uint", fgThread, "int", 1, "int")
+                    if (targetThread && targetThread != curThread && targetThread != fgThread)
+                        attachedTarget := !!DllCall("user32\AttachThreadInput", "uint", curThread, "uint", targetThread, "int", 1, "int")
+                    DllCall("user32\SetForegroundWindow", "ptr", hwnd)
+                    DllCall("user32\BringWindowToTop", "ptr", hwnd)
+                } finally {
+                    if (attachedTarget)
+                        DllCall("user32\AttachThreadInput", "uint", curThread, "uint", targetThread, "int", 0)
+                    if (attachedFg)
+                        DllCall("user32\AttachThreadInput", "uint", curThread, "uint", fgThread, "int", 0)
+                }
+            }
+
+            if (DllCall("GetForegroundWindow", "ptr") != hwnd && !GetKeyState("Alt", "P") && !GetKeyState("LAlt", "P") && !GetKeyState("RAlt", "P")) {
+                DllCall("user32\keybd_event", "uchar", 0x12, "uchar", 0, "uint", 0, "uptr", 0)
+                DllCall("user32\keybd_event", "uchar", 0x12, "uchar", 0, "uint", 2, "uptr", 0)
+                DllCall("user32\SetForegroundWindow", "ptr", hwnd)
+            }
+
+            DllCall("user32\BringWindowToTop", "ptr", hwnd)
             this.StopWindowFlash(hwnd)
         }
     }

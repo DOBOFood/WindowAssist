@@ -220,7 +220,7 @@ TryNativeSnap(winId, zone, mL := 0, mT := 0, mR := 0, mB := 0) {
     return true
 }
 
-MoveWindowWithMouse() {
+MoveWindowWithMouse(triggerMod := "") {
     global isMovingOrResizing, Rules, wsWindows, currentWorkspaces, titleBarInfo, desktopStates
     CoordMode("Mouse", "Screen")
     MouseGetPos(&startX, &startY, &rawHwnd)
@@ -238,10 +238,20 @@ MoveWindowWithMouse() {
     }
 
     if (!hasMovedPastThreshold) {
-        ErrorLogger.Record("peeker click at " startX "," startY)
-        LayerPeeker.OnClick()
+        tapAction := HotkeyManager.MatchMouseDragTapAction(triggerMod, "LButton")
+        if (tapAction is Map) {
+            ErrorLogger.Record("peeker tap kind=" tapAction["kind"] " sc=" tapAction["shortcut"] " at " startX "," startY)
+            if (tapAction["kind"] == "new_click") {
+                if (LayerPeeker.Start(tapAction["shortcut"], 0, true))
+                    HotkeyManager.MarkActiveLocksUsed()
+            } else {
+                LayerPeeker.OnClick()
+            }
+        }
         return
     }
+
+    HotkeyManager.MarkActiveLocksUsed()
 
     if !rawHwnd
         return
@@ -437,7 +447,7 @@ MoveWindowWithMouse() {
     }
 }
 
-ResizeWindowWithMouse() {
+ResizeWindowWithMouse(triggerMod := "") {
     global isMovingOrResizing, Rules, wsWindows, currentWorkspaces, titleBarInfo, desktopStates
     CoordMode("Mouse", "Screen")
     MouseGetPos(&startX, &startY, &rawHwnd)
@@ -455,9 +465,17 @@ ResizeWindowWithMouse() {
     }
 
     if (!hasMovedPastThreshold) {
+        tapAction := HotkeyManager.MatchMouseDragTapAction(triggerMod, "RButton")
+        if (tapAction is Map && tapAction["kind"] == "legacy") {
+            ErrorLogger.Record("peeker tap kind=legacy sc=" tapAction["shortcut"] " at " startX "," startY)
+            LayerPeeker.OnClick()
+            return
+        }
         ToggleFloatingWindows()
         return
     }
+
+    HotkeyManager.MarkActiveLocksUsed()
 
     ; Keep the original grab point for edge selection; startX/startY are
     ; rebased to the safe-zone exit point below.

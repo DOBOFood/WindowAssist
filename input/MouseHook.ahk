@@ -4,7 +4,7 @@ class MouseHook {
     static dummy() => true
 }
 
-#HotIf !HotkeyManager.IsPrimaryModifierDown()
+#HotIf !HotkeyManager.IsPrimaryModifierDown() && !LayerPeeker.IsActive()
 ~LButton:: {
     global lastTaskbarClickTime
     CoordMode("Mouse", "Screen")

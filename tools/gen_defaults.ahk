@@ -1,5 +1,7 @@
 #Requires AutoHotkey v2.0
-#Warn All, Off
+#SingleInstance Off
+#Warn All, StdOut
+OnError((err, mode) => (Say("ERR: " err.Message " @ " err.File ":" err.Line), ExitApp(1), -1))
 #Include ..\Lib\JSON.ahk
 #Include ..\core\ConfigManager.ahk
 
@@ -40,7 +42,8 @@ if (A_Args.Length && A_Args[1] == "check") {
     ExitApp(1)
 }
 
-FileDelete(targetPath)
+if FileExist(targetPath)
+    FileDelete(targetPath)
 FileAppend content, targetPath, "UTF-8-RAW"
 Say("Generated " targetPath)
 ExitApp(0)

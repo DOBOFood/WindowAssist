@@ -939,6 +939,8 @@ ActivateAndCloseOverview(targetHwnd := 0) {
 
 SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false, suppressOsd := false) {
     global isSwitchingWorkspace, lastSwitchTime, maxWorkspacesPerMon, currentWorkspaces, wsWindows, desktopStates
+    if (LayerPeeker.IsActive())
+        LayerPeeker.Cancel()
     ErrorLogger.Record("switch workspace mon=" targetMon " ws=" targetWs)
     isSwitchingWorkspace := true
     lastSwitchTime := A_TickCount
@@ -1188,6 +1190,8 @@ global pendingMove := {
 
 StartPendingMove() {
     global pendingMove
+    if (LayerPeeker.IsActive())
+        return
     if (pendingMove.hwnd && WinExist("ahk_id " pendingMove.hwnd)) {
         if (!pendingMove.borderGui)
             StartWindowSelectionAnimation(pendingMove.hwnd)

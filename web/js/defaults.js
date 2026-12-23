@@ -28,9 +28,17 @@ const DEFAULT_CONFIG = {
       "cornerRadius": 12,
       "design": "default"
     },
+    "radialMenu": {
+      "accentColor": "#0078D7",
+      "backgroundColor": "#1A1A1A",
+      "backgroundOpacity": 94,
+      "borderColor": "#3D3D3D",
+      "fillOpacity": 100,
+      "textColor": "#FFFFFF"
+    },
     "settingsTheme": "auto"
   },
-  "configVersion": 4,
+  "configVersion": 5,
   "general": {
     "altTab": {
       "enabled": 1,
@@ -45,11 +53,17 @@ const DEFAULT_CONFIG = {
       "posYPercent": 82,
       "position": "bottom_center"
     },
+    "peeker": {
+      "activateByModifierClick": 0,
+      "hoverAutoSelect": 0,
+      "mode": "new"
+    },
     "pocket": {
       "enabled": 1
     },
     "radialMenu": {
       "deadzonePx": 28,
+      "maxWorkspaces": 8,
       "radiusPx": 132
     },
     "taskbar": {
@@ -82,6 +96,12 @@ const DEFAULT_CONFIG = {
       "default": {
         "alt_tab": [
           "Alt + Tab"
+        ],
+        "layer_peeker": [
+          "Alt + Ctrl"
+        ],
+        "legacy_peeker": [
+          "LAlt + LButton"
         ],
         "move_window_prefix": [
           "LAlt + Shift"
