@@ -182,8 +182,10 @@ class RadialMenu {
         mon := this.monIdx
         this._HideAndClear()
 
-        if (target > 0 && currentWorkspaces.Has(mon) && target != currentWorkspaces[mon])
-            SwitchWorkspace(mon, target)
+        if (target > 0 && currentWorkspaces.Has(mon) && target != currentWorkspaces[mon]) {
+            carried := GetActiveDraggedWindow()
+            SwitchWorkspace(mon, target, 0, false, false, carried)
+        }
     }
 
     static Cancel() {

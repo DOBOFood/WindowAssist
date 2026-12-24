@@ -5,11 +5,44 @@ class OverviewController {
     static overlayGui := 0
     static webInstance := 0
     static currentMon := 1
-    static instances := Map() ; monIdx -> { mon, gui, hwnd, web, bounds }
+    static instances := Map() ; monIdx -> { mon, gui, hwnd, web, bounds, visible, ready }
+    static dragSession := {
+        active: false,
+        dragId: 0,
+        sourceMon: 0,
+        hoverMon: 0,
+        hwnds: [],
+        sourceZone: "",
+        title: "",
+        icon: "",
+        count: 0,
+        lastCx: -999999,
+        lastCy: -999999,
+        waitingDrop: false,
+        dropTick: 0
+    }
+    static nextDragId := 0
+    static stateDirtyDuringDrag := false
+    static _dragPollFn := 0
+    static _warmTimerFn := 0
 
     static ResolveTargetMonitor(requestedMon, monCount) {
         safeCount := Max(1, Integer(monCount))
         return Min(safeCount, Max(1, Integer(requestedMon)))
+    }
+
+    static NormalizePointToBounds(x, y, bounds) {
+        if !(bounds is Object)
+            return { nx: 0.0, ny: 0.0 }
+        w := bounds.HasOwnProp("w") ? bounds.w : 0
+        h := bounds.HasOwnProp("h") ? bounds.h : 0
+        bx := bounds.HasOwnProp("x") ? bounds.x : 0
+        by := bounds.HasOwnProp("y") ? bounds.y : 0
+        nx := (w > 0) ? ((x - bx) / w) : 0.0
+        ny := (h > 0) ? ((y - by) / h) : 0.0
+        nx := Min(1.0, Max(0.0, nx))
+        ny := Min(1.0, Max(0.0, ny))
+        return { nx: Round(nx, 6), ny: Round(ny, 6) }
     }
 
     static IsOverviewHwnd(hwnd) {
@@ -37,7 +70,50 @@ class OverviewController {
         return { x: mL, y: mT, w: mR - mL, h: mB - mT }
     }
 
-    static _GetOrCreateInstance(monIdx, bounds) {
+    static _ReadCursorPos(&cx, &cy) {
+        pt := Buffer(8, 0)
+        cx := 0
+        cy := 0
+        if DllCall("user32\GetCursorPos", "ptr", pt, "int") {
+            cx := NumGet(pt, 0, "int")
+            cy := NumGet(pt, 4, "int")
+            return true
+        }
+        return false
+    }
+
+    static _ParseHwndList(data) {
+        result := []
+        if !(data is Map)
+            return result
+        if data.Has("hwnds") {
+            val := data["hwnds"]
+            if (val is Array) {
+                for h in val {
+                    if IsNumber(h)
+                        result.Push(Integer(h))
+                }
+            } else if (val is Map) {
+                for _, v in val {
+                    if IsNumber(v)
+                        result.Push(Integer(v))
+                }
+            } else if (val is String) {
+                for part in StrSplit(val, [",", ";", " "]) {
+                    trimmed := Trim(part)
+                    if (trimmed != "" && IsNumber(trimmed))
+                        result.Push(Integer(trimmed))
+                }
+            } else if IsNumber(val) {
+                result.Push(Integer(val))
+            }
+        } else if (data.Has("hwnd") && IsNumber(data["hwnd"])) {
+            result.Push(Integer(data["hwnd"]))
+        }
+        return result
+    }
+
+    static _GetOrCreateInstance(monIdx, bounds, showNow := true) {
         if (this.instances.Has(monIdx)) {
             existing := this.instances[monIdx]
             if (existing && existing.hwnd && existing.web && DllCall("user32\IsWindow", "ptr", existing.hwnd, "int"))
@@ -62,14 +138,19 @@ class OverviewController {
 
         ; Position the HWND on the target monitor at its exact pixel bounds BEFORE
         ; creating WebView2 so the controller initializes directly at that monitor's DPI.
-        ovGui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+        showOpts := showNow
+            ? ("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+            : ("NoActivate Hide x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+        ovGui.Show(showOpts)
 
         inst := {
             mon: monIdx,
             gui: ovGui,
             hwnd: ovGui.Hwnd,
             web: 0,
-            bounds: { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+            bounds: { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h },
+            visible: !!showNow,
+            ready: false
         }
 
         ovGui.OnEvent("Size", (guiObj, minMax, newW, newH) => (inst.web ? WebViewManager.Resize(inst.web, newW, newH) : 0))
@@ -91,6 +172,34 @@ class OverviewController {
         return inst
     }
 
+    static _WarmInstance(monIdx) {
+        safeMon := this.ResolveTargetMonitor(monIdx, MonitorGetCount())
+        bounds := this._GetMonitorBounds(safeMon)
+        return this._GetOrCreateInstance(safeMon, bounds, false)
+    }
+
+    static _WarmOtherMonitors() {
+        if (!this.isOpen || this.dragSession.active)
+            return
+        monCount := MonitorGetCount()
+        if (monCount <= 1)
+            return
+        Loop monCount {
+            if (A_Index == this.currentMon)
+                continue
+            if (!this.instances.Has(A_Index))
+                this._WarmInstance(A_Index)
+        }
+    }
+
+    static _ScheduleWarmOtherMonitors() {
+        if (MonitorGetCount() <= 1)
+            return
+        if (!this._warmTimerFn)
+            this._warmTimerFn := ObjBindMethod(this, "_WarmOtherMonitors")
+        SetTimer(this._warmTimerFn, -80)
+    }
+
     static _HideInstance(inst) {
         if (!inst || !inst.hwnd)
             return
@@ -100,6 +209,34 @@ class OverviewController {
             HotIfWinActive()
         }
         try inst.gui.Hide()
+        inst.visible := false
+    }
+
+    static _ActivateOverviewMonitor(monIdx) {
+        if (!this.instances.Has(monIdx))
+            return false
+        targetInst := this.instances[monIdx]
+        if (!targetInst || !targetInst.hwnd || !DllCall("user32\IsWindow", "ptr", targetInst.hwnd, "int"))
+            return false
+
+        for m, other in this.instances {
+            if (m != monIdx)
+                this._HideInstance(other)
+        }
+
+        this.currentMon := monIdx
+        this.overlayGui := targetInst.gui
+        this.webInstance := targetInst.web
+        targetInst.visible := true
+
+        try DllCall("user32\SetForegroundWindow", "ptr", targetInst.hwnd)
+        try {
+            HotIfWinActive("ahk_id " targetInst.hwnd)
+            Hotkey("Escape", (*) => OverviewController.Close(), "On")
+            HotIfWinActive()
+        }
+        this.EnsureTopmost()
+        return true
     }
 
     static _ShowMonitor(monIdx) {
@@ -113,7 +250,7 @@ class OverviewController {
         }
 
         hadCached := this.instances.Has(safeMon)
-        inst := this._GetOrCreateInstance(safeMon, bounds)
+        inst := this._GetOrCreateInstance(safeMon, bounds, true)
         if (!inst) {
             this.isOpen := false
             this.overlayGui := 0
@@ -135,6 +272,7 @@ class OverviewController {
                 inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
             }
         }
+        inst.visible := true
 
         DllCall("user32\SetForegroundWindow", "ptr", inst.hwnd)
 
@@ -150,7 +288,175 @@ class OverviewController {
         }
 
         this.PushStateToWeb(safeMon)
+        this._ScheduleWarmOtherMonitors()
         return true
+    }
+
+    static _ShowForHandoff(targetMon) {
+        safeMon := this.ResolveTargetMonitor(targetMon, MonitorGetCount())
+        bounds := this._GetMonitorBounds(safeMon)
+
+        inst := this._GetOrCreateInstance(safeMon, bounds, false)
+        if (!inst)
+            return false
+
+        if (this.NeedsBoundsUpdate(inst.bounds, bounds)) {
+            inst.gui.Show("NoActivate x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+            WebViewManager.Resize(inst.web, bounds.w, bounds.h)
+            inst.bounds := { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+        } else {
+            inst.gui.Show("NoActivate x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+        }
+        inst.visible := true
+        this.EnsureTopmost()
+
+        if (inst.HasOwnProp("ready") && inst.ready) {
+            this.PushStateToWeb(safeMon, true)
+            this._SendDragSync(safeMon)
+        }
+        return true
+    }
+
+    static _StopDragTimer() {
+        if (this._dragPollFn) {
+            try SetTimer(this._dragPollFn, 0)
+        }
+    }
+
+    static _SendDragSync(monIdx, cx := "", cy := "") {
+        if (!this.dragSession.active || !this.instances.Has(monIdx))
+            return
+        inst := this.instances[monIdx]
+        if (!inst || !inst.web || !(inst.HasOwnProp("ready") && inst.ready))
+            return
+        if (cx == "" || cy == "")
+            this._ReadCursorPos(&cx, &cy)
+        norm := this.NormalizePointToBounds(cx, cy, inst.bounds)
+        WebViewManager.Send(inst.web, Map(
+            "type", "DRAG_SYNC",
+            "dragId", this.dragSession.dragId,
+            "active", true,
+            "hwnds", this.dragSession.hwnds,
+            "sourceMon", this.dragSession.sourceMon,
+            "sourceZone", this.dragSession.sourceZone,
+            "title", this.dragSession.title,
+            "icon", this.dragSession.icon,
+            "count", this.dragSession.count,
+            "nx", norm.nx,
+            "ny", norm.ny
+        ))
+    }
+
+    static _SendDragClear(monIdx, dragId := 0) {
+        if (!this.instances.Has(monIdx))
+            return
+        inst := this.instances[monIdx]
+        if (!inst || !inst.web)
+            return
+        idToSend := dragId ? dragId : this.dragSession.dragId
+        WebViewManager.Send(inst.web, Map(
+            "type", "DRAG_CLEAR",
+            "dragId", idToSend
+        ))
+    }
+
+    static _FinishDragWithoutRestore() {
+        this._StopDragTimer()
+        dragId := this.dragSession.dragId
+        this.dragSession.active := false
+        this.dragSession.waitingDrop := false
+        this.stateDirtyDuringDrag := false
+        for m, inst in this.instances {
+            if (inst && inst.HasOwnProp("visible") && inst.visible && inst.web)
+                this._SendDragClear(m, dragId)
+        }
+    }
+
+    static _CancelWindowDrag() {
+        this._StopDragTimer()
+        dragId := this.dragSession.dragId
+        srcMon := this.dragSession.sourceMon
+        wasDirty := this.stateDirtyDuringDrag
+        this.dragSession.active := false
+        this.dragSession.waitingDrop := false
+        this.stateDirtyDuringDrag := false
+
+        for m, inst in this.instances {
+            if (inst && inst.HasOwnProp("visible") && inst.visible && inst.web)
+                this._SendDragClear(m, dragId)
+            if (srcMon > 0 && m != srcMon)
+                this._HideInstance(inst)
+        }
+
+        if (this.isOpen && srcMon > 0 && this.instances.Has(srcMon)) {
+            this._ActivateOverviewMonitor(srcMon)
+            if (wasDirty)
+                this.PushStateToWeb(srcMon, true)
+        }
+    }
+
+    static _DragPollTick() {
+        if (!this.dragSession.active) {
+            this._StopDragTimer()
+            return
+        }
+
+        if GetKeyState("Escape", "P") {
+            this._CancelWindowDrag()
+            return
+        }
+
+        if !GetKeyState("LButton", "P") {
+            if (!this.dragSession.waitingDrop) {
+                this.dragSession.waitingDrop := true
+                this.dragSession.dropTick := A_TickCount
+                dropMon := this.dragSession.hoverMon
+                if (this.instances.Has(dropMon) && this.instances[dropMon].HasOwnProp("ready") && this.instances[dropMon].ready && this.instances[dropMon].web) {
+                    cx := 0, cy := 0
+                    this._ReadCursorPos(&cx, &cy)
+                    norm := this.NormalizePointToBounds(cx, cy, this.instances[dropMon].bounds)
+                    WebViewManager.Send(this.instances[dropMon].web, Map(
+                        "type", "DRAG_DROP",
+                        "dragId", this.dragSession.dragId,
+                        "nx", norm.nx,
+                        "ny", norm.ny
+                    ))
+                } else {
+                    this._CancelWindowDrag()
+                }
+            } else if ((A_TickCount - this.dragSession.dropTick) > 450) {
+                this._CancelWindowDrag()
+            }
+            return
+        }
+
+        cx := 0, cy := 0
+        this._ReadCursorPos(&cx, &cy)
+        m := TryGetMonitorAtPoint(cx, cy)
+        if (m > 0 && m != this.dragSession.hoverMon) {
+            oldHoverMon := this.dragSession.hoverMon
+            this._SendDragClear(oldHoverMon)
+            if (oldHoverMon != this.dragSession.sourceMon && this.instances.Has(oldHoverMon))
+                this._HideInstance(this.instances[oldHoverMon])
+
+            this.dragSession.hoverMon := m
+            this.dragSession.lastCx := cx
+            this.dragSession.lastCy := cy
+
+            if (m != this.dragSession.sourceMon)
+                this._ShowForHandoff(m)
+            else
+                this._SendDragSync(this.dragSession.sourceMon, cx, cy)
+            return
+        }
+
+        if (cx != this.dragSession.lastCx || cy != this.dragSession.lastCy) {
+            this.dragSession.lastCx := cx
+            this.dragSession.lastCy := cy
+            hoverMon := this.dragSession.hoverMon
+            if (this.instances.Has(hoverMon) && this.instances[hoverMon].HasOwnProp("ready") && this.instances[hoverMon].ready)
+                this._SendDragSync(hoverMon, cx, cy)
+        }
     }
 
     static Toggle() {
@@ -174,12 +480,18 @@ class OverviewController {
     }
 
     static EnsureTopmost() {
-        if (this.isOpen && this.overlayGui) {
-            DllCall("user32\SetWindowPos", "ptr", this.overlayGui.Hwnd, "ptr", -1, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0013) ; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        if (!this.isOpen)
+            return
+        for _, inst in this.instances {
+            if (inst && inst.HasOwnProp("visible") && inst.visible && inst.hwnd && DllCall("user32\IsWindow", "ptr", inst.hwnd, "int")) {
+                DllCall("user32\SetWindowPos", "ptr", inst.hwnd, "ptr", -1, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0013) ; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+            }
         }
     }
 
     static Close() {
+        if (this.dragSession.active)
+            this._FinishDragWithoutRestore()
         if (!this.isOpen)
             return
         this.isOpen := false
@@ -211,6 +523,8 @@ class OverviewController {
     static MoveToMonitor(monIdx) {
         if (!this.isOpen)
             return
+        if (this.dragSession.active)
+            this._FinishDragWithoutRestore()
         safeMon := this.ResolveTargetMonitor(monIdx, MonitorGetCount())
         if (safeMon == this.currentMon && this.instances.Has(safeMon)) {
             inst := this.instances[safeMon]
@@ -221,8 +535,12 @@ class OverviewController {
         this._ShowMonitor(safeMon)
     }
 
-    static PushStateToWeb(monIdx := 0) {
+    static PushStateToWeb(monIdx := 0, force := false) {
         global maxWorkspacesPerMon, currentWorkspaces, wsWindows
+        if (this.dragSession.active && !force) {
+            this.stateDirtyDuringDrag := true
+            return
+        }
         if (!monIdx)
             monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
 
@@ -301,7 +619,102 @@ class OverviewController {
         targetWeb := (inst && inst.web) ? inst.web : this.webInstance
 
         if (action == "DOM_READY") {
-            this.PushStateToWeb(monIdx)
+            if (inst)
+                inst.ready := true
+            if (this.dragSession.active && this.dragSession.hoverMon == monIdx) {
+                this.PushStateToWeb(monIdx, true)
+                this._SendDragSync(monIdx)
+            } else {
+                this.PushStateToWeb(monIdx)
+            }
+        }
+        else if (action == "WINDOW_DRAG_START") {
+            if (!this.isOpen)
+                return
+            hwnds := this._ParseHwndList(data)
+            if (hwnds.Length == 0)
+                return
+            if (this.dragSession.active)
+                this._CancelWindowDrag()
+
+            this.nextDragId += 1
+            this.stateDirtyDuringDrag := false
+            srcZone := data.Has("sourceZone") ? String(data["sourceZone"]) : "workspace"
+            dTitle := data.Has("title") ? String(data["title"]) : ""
+            dIcon := data.Has("icon") ? String(data["icon"]) : ""
+            dCount := (data.Has("count") && IsNumber(data["count"])) ? Integer(data["count"]) : hwnds.Length
+
+            cx := 0, cy := 0
+            this._ReadCursorPos(&cx, &cy)
+
+            this.dragSession := {
+                active: true,
+                dragId: this.nextDragId,
+                sourceMon: monIdx,
+                hoverMon: monIdx,
+                hwnds: hwnds,
+                sourceZone: srcZone,
+                title: dTitle,
+                icon: dIcon,
+                count: dCount,
+                lastCx: cx,
+                lastCy: cy,
+                waitingDrop: false,
+                dropTick: 0
+            }
+
+            if (!this._dragPollFn)
+                this._dragPollFn := ObjBindMethod(this, "_DragPollTick")
+            SetTimer(this._dragPollFn, 16)
+
+            this._SendDragSync(monIdx, cx, cy)
+        }
+        else if (action == "WINDOW_DRAG_DROP") {
+            msgDragId := (data.Has("dragId") && IsNumber(data["dragId"])) ? Integer(data["dragId"]) : 0
+            if (!this.dragSession.active || msgDragId != this.dragSession.dragId)
+                return
+
+            this._StopDragTimer()
+            srcMon := this.dragSession.sourceMon
+            hwnds := this.dragSession.hwnds
+            dragId := this.dragSession.dragId
+            this.dragSession.active := false
+            this.dragSession.waitingDrop := false
+            this.stateDirtyDuringDrag := false
+
+            this._SendDragClear(srcMon, dragId)
+            if (monIdx != srcMon)
+                this._SendDragClear(monIdx, dragId)
+
+            zone := data.Has("zone") ? String(data["zone"]) : "none"
+            targetWs := (data.Has("targetWs") && IsNumber(data["targetWs"])) ? Integer(data["targetWs"]) : 0
+            beforeHwnd := (data.Has("beforeHwnd") && IsNumber(data["beforeHwnd"])) ? Integer(data["beforeHwnd"]) : 0
+
+            if (zone == "workspace" && targetWs >= 1) {
+                RehomeWindowsToDesktop(hwnds, monIdx, targetWs, beforeHwnd)
+                if (monIdx != srcMon)
+                    this._ActivateOverviewMonitor(monIdx)
+                else
+                    this.EnsureTopmost()
+                this.PushStateToWeb(monIdx, true)
+            } else if (zone == "pocket") {
+                if (PocketManager.IsEnabled()) {
+                    for h in hwnds
+                        PocketManager.AddWindow(h)
+                }
+                if (monIdx != srcMon)
+                    this._ActivateOverviewMonitor(monIdx)
+                else
+                    this.EnsureTopmost()
+                this.PushStateToWeb(this.currentMon, true)
+            } else {
+                for m, other in this.instances {
+                    if (m != srcMon)
+                        this._HideInstance(other)
+                }
+                this._ActivateOverviewMonitor(srcMon)
+                this.PushStateToWeb(srcMon, true)
+            }
         }
         else if (action == "GET_PREVIEW") {
             hwnd := Integer(data["hwnd"])
@@ -346,28 +759,7 @@ class OverviewController {
         else if (action == "ADD_TO_POCKET") {
             if (!PocketManager.IsEnabled())
                 return
-            hwndsToAdd := []
-            if data.Has("hwnds") {
-                val := data["hwnds"]
-                if (val is Array) {
-                    for h in val
-                        hwndsToAdd.Push(Integer(h))
-                } else if (val is Map) {
-                    for k, v in val
-                        hwndsToAdd.Push(Integer(v))
-                } else if (val is String) {
-                    for part in StrSplit(val, [",", ";", " "]) {
-                        trimmed := Trim(part)
-                        if (trimmed != "")
-                            hwndsToAdd.Push(Integer(trimmed))
-                    }
-                } else if IsNumber(val) {
-                    hwndsToAdd.Push(Integer(val))
-                }
-            } else if data.Has("hwnd") {
-                hwndsToAdd.Push(Integer(data["hwnd"]))
-            }
-
+            hwndsToAdd := this._ParseHwndList(data)
             for hwnd in hwndsToAdd {
                 PocketManager.AddWindow(hwnd)
             }
@@ -461,28 +853,7 @@ class OverviewController {
         else if (action == "MOVE_WINDOW") {
             targetWs := Integer(data["targetWs"])
             beforeHwnd := data.Has("beforeHwnd") ? Integer(data["beforeHwnd"]) : 0
-            hwndsToMove := []
-
-            if data.Has("hwnds") {
-                val := data["hwnds"]
-                if (val is Array) {
-                    for h in val
-                        hwndsToMove.Push(Integer(h))
-                } else if (val is Map) {
-                    for k, v in val
-                        hwndsToMove.Push(Integer(v))
-                } else if (val is String) {
-                    for part in StrSplit(val, [",", ";", " "]) {
-                        trimmed := Trim(part)
-                        if (trimmed != "")
-                            hwndsToMove.Push(Integer(trimmed))
-                    }
-                } else if IsNumber(val) {
-                    hwndsToMove.Push(Integer(val))
-                }
-            } else if data.Has("hwnd") {
-                hwndsToMove.Push(Integer(data["hwnd"]))
-            }
+            hwndsToMove := this._ParseHwndList(data)
 
             monToUpdate := 0
             for hwnd in hwndsToMove {

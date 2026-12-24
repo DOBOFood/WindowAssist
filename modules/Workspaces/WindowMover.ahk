@@ -221,7 +221,7 @@ TryNativeSnap(winId, zone, mL := 0, mT := 0, mR := 0, mB := 0) {
 }
 
 MoveWindowWithMouse(triggerMod := "") {
-    global isMovingOrResizing, Rules, wsWindows, currentWorkspaces, titleBarInfo, desktopStates
+    global isMovingOrResizing, movingHwnd, Rules, wsWindows, currentWorkspaces, titleBarInfo, desktopStates
     CoordMode("Mouse", "Screen")
     MouseGetPos(&startX, &startY, &rawHwnd)
 
@@ -390,15 +390,21 @@ MoveWindowWithMouse(triggerMod := "") {
         if (isMaxFinal) {
             if wsWindows.Has(winId) {
                 oldMon := wsWindows[winId].mon
+                oldWs := wsWindows[winId].ws
+                targetWs := (oldWs == 0) ? 0 : currentWorkspaces[wMon]
                 wsWindows[winId].mon := wMon
-                wsWindows[winId].ws := currentWorkspaces[wMon]
+                wsWindows[winId].ws := targetWs
+                wsWindows[winId].isOffscreen := false
                 wsWindows[winId].isMax := true
                 SaveWindowProps(winId, wsWindows[winId])
 
-                if IsAppGrouped(winId)
-                    SyncAppWindowsLocation(winId, wMon, currentWorkspaces[wMon])
+                if (targetWs != 0 && (oldMon != wMon || oldWs != targetWs))
+                    WorkspaceOrder.ReorderMove(wMon, targetWs, [winId])
 
-                if (oldMon != wMon) {
+                if IsAppGrouped(winId)
+                    SyncAppWindowsLocation(winId, wMon, targetWs)
+
+                if (oldMon != wMon || oldWs != targetWs) {
                     CrossWorkspaceAltTab.RecordActiveWindow(winId)
                     if (OverviewController.isOpen)
                         SetTimer(() => OverviewController.PushStateToWeb(OverviewController.currentMon), -50)
@@ -407,8 +413,11 @@ MoveWindowWithMouse(triggerMod := "") {
         } else {
             if wsWindows.Has(winId) {
                 oldMon := wsWindows[winId].mon
+                oldWs := wsWindows[winId].ws
+                targetWs := (oldWs == 0) ? 0 : currentWorkspaces[wMon]
                 wsWindows[winId].mon := wMon
-                wsWindows[winId].ws := currentWorkspaces[wMon]
+                wsWindows[winId].ws := targetWs
+                wsWindows[winId].isOffscreen := false
                 wx := 0, wy := 0, ww := 0, wh := 0
                 WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " winId)
                 wsWindows[winId].x := wx, wsWindows[winId].y := wy
@@ -416,10 +425,13 @@ MoveWindowWithMouse(triggerMod := "") {
                 wsWindows[winId].isMax := false
                 SaveWindowProps(winId, wsWindows[winId])
                 
-                if IsAppGrouped(winId)
-                    SyncAppWindowsLocation(winId, wMon, currentWorkspaces[wMon])
+                if (targetWs != 0 && (oldMon != wMon || oldWs != targetWs))
+                    WorkspaceOrder.ReorderMove(wMon, targetWs, [winId])
 
-                if (oldMon != wMon) {
+                if IsAppGrouped(winId)
+                    SyncAppWindowsLocation(winId, wMon, targetWs)
+
+                if (oldMon != wMon || oldWs != targetWs) {
                     CrossWorkspaceAltTab.RecordActiveWindow(winId)
                     if (OverviewController.isOpen)
                         SetTimer(() => OverviewController.PushStateToWeb(OverviewController.currentMon), -50)
@@ -430,10 +442,11 @@ MoveWindowWithMouse(triggerMod := "") {
         if titleBarInfo.Has(winId)
             titleBarInfo[winId].boundsValid := false
 
-        curWs := currentWorkspaces[wMon]
-        stateKey := wMon "_" curWs
-        if ((desktopStates.Has(stateKey) && desktopStates[stateKey] && IsEligibleFloatingWindow(winId)) || isPinned)
+        if (wsWindows.Has(winId) && wsWindows[winId].ws != 0 && !isInPocketWin) {
+            AlignWindowToDesktopState(winId)
+        } else if (isPinned) {
             WinSetAlwaysOnTop(true, "ahk_id " winId)
+        }
 
         PocketManager.EnsurePocketTopmost()
 
@@ -444,6 +457,7 @@ MoveWindowWithMouse(triggerMod := "") {
     } finally {
         SnapPreview.Hide()
         isMovingOrResizing := false
+        movingHwnd := 0
     }
 }
 

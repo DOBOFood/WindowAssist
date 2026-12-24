@@ -150,7 +150,7 @@ class PocketManager {
         this.NotifyOverview()
     }
 
-    static RemoveWindow(hwnd) {
+    static RemoveWindow(hwnd, reassign := true) {
         global currentWorkspaces, wsWindows
         idx := this.FindIndex(hwnd)
         if (idx == 0)
@@ -170,6 +170,9 @@ class PocketManager {
         this.RemoveBorder(hwnd)
         try WinSetAlwaysOnTop(false, "ahk_id " hwnd)
         try DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", -2, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0003) ; HWND_NOTOPMOST
+
+        if (!reassign)
+            return
 
         ; Restored window re-attaches to the currently active desktop on its monitor
         mon := GetWindowMonitor(hwnd)

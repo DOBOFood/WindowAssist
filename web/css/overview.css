@@ -872,3 +872,77 @@ html[data-animations="off"] .pocket-preview-popup,
 html[data-animations="off"] .pocket-preview-popup.visible {
   transform: none !important;
 }
+
+/* ============================================================================
+   Pointer-based Cross-Monitor Window Drag
+   ============================================================================ */
+
+#crossMonitorDragGhost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 7px 10px;
+  background: rgba(24, 24, 27, 0.97);
+  border: 1px solid var(--col-ws-border, #0078D7);
+  border-radius: calc(var(--ov-radius, 12px) * 0.67);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(0, 120, 215, 0.25);
+  color: #fff;
+  z-index: 99999;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform: translate(12px, 12px);
+  box-sizing: border-box;
+}
+
+#crossMonitorDragGhost.visible {
+  display: flex;
+}
+
+#crossMonitorDragGhost .cross-drag-ghost-icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+#crossMonitorDragGhost .cross-drag-ghost-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+
+#crossMonitorDragGhost .cross-drag-ghost-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: var(--col-ws-border, #0078D7);
+  color: #fff;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+body.pointer-dragging,
+body.pointer-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+body.pointer-dragging .app-item,
+body.pointer-dragging .pocket-app-item {
+  cursor: grabbing;
+}

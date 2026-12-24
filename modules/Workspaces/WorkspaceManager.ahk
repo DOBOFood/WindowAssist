@@ -442,28 +442,133 @@ UnregisterWindow(hwnd) {
     }
 }
 
+GetActiveDraggedWindow() {
+    global isMovingOrResizing, movingHwnd, nativeDragHwnd
+    if (isMovingOrResizing && movingHwnd && WinExist("ahk_id " movingHwnd))
+        return movingHwnd
+
+    if !GetKeyState("LButton", "P")
+        return 0
+
+    gtiSize := (A_PtrSize == 8) ? 72 : 48
+    gti := Buffer(gtiSize, 0)
+    NumPut("uint", gtiSize, gti, 0)
+    if DllCall("user32\GetGUIThreadInfo", "uint", 0, "ptr", gti, "int") {
+        flags := NumGet(gti, 4, "uint")
+        if (flags & 0x2) { ; GUI_INMOVESIZE
+            hwndActive := NumGet(gti, 8, "ptr")
+            hwndCapture := NumGet(gti, (A_PtrSize == 8) ? 24 : 16, "ptr")
+            cand := hwndCapture ? hwndCapture : hwndActive
+            if (cand) {
+                root := DllCall("user32\GetAncestor", "ptr", cand, "uint", 2, "ptr") ; GA_ROOT
+                cand := root ? root : cand
+                managed := GetRootManagedWindow(cand)
+                if (managed && WinExist("ahk_id " managed))
+                    return managed
+                if (WinExist("ahk_id " cand))
+                    return cand
+            }
+        }
+    }
+
+    if (nativeDragHwnd && WinExist("ahk_id " nativeDragHwnd)) {
+        tid := DllCall("user32\GetWindowThreadProcessId", "ptr", nativeDragHwnd, "ptr", 0, "uint")
+        if (tid) {
+            NumPut("uint", gtiSize, gti, 0)
+            if DllCall("user32\GetGUIThreadInfo", "uint", tid, "ptr", gti, "int") {
+                if (NumGet(gti, 4, "uint") & 0x2)
+                    return nativeDragHwnd
+            }
+        }
+    }
+
+    return 0
+}
+
+ResolveCarriedDragWindow(dragHwnd, wsWindowsMap, targetMon, targetWs, dragActualMon := 0) {
+    if (!dragHwnd)
+        return 0
+    h := Integer(dragHwnd)
+    if (h <= 0 || !wsWindowsMap.Has(h))
+        return 0
+
+    info := wsWindowsMap[h]
+    if (!info.HasOwnProp("ws") || info.ws == 0)
+        return 0
+
+    effectiveMon := (dragActualMon > 0) ? dragActualMon : info.mon
+    if (info.mon == targetMon || effectiveMon == targetMon)
+        return h
+
+    return 0
+}
+
+CarryDraggedWindowState(carriedHwnd, targetMon, targetWs, wsWindowsMap, wx := "", wy := "", ww := "", wh := "", onReorderFn := "", onSavePropsFn := "") {
+    if (!carriedHwnd || !wsWindowsMap.Has(carriedHwnd))
+        return false
+    info := wsWindowsMap[carriedHwnd]
+    if (!info.HasOwnProp("ws") || info.ws == 0)
+        return false
+
+    info.mon := targetMon
+    info.ws := targetWs
+    info.isOffscreen := false
+    if (IsNumber(ww) && IsNumber(wh) && ww > 0 && wh > 0 && IsNumber(wx) && IsNumber(wy)) {
+        info.x := wx
+        info.y := wy
+        info.w := ww
+        info.h := wh
+    }
+
+    if (onReorderFn)
+        onReorderFn(targetMon, targetWs, [carriedHwnd])
+    else
+        WorkspaceOrder.ReorderMove(targetMon, targetWs, [carriedHwnd])
+
+    if (onSavePropsFn)
+        onSavePropsFn(carriedHwnd, info)
+    return true
+}
+
+OnWindowMoveSizeStart(hwnd) {
+    global isMovingOrResizing, nativeDragHwnd, wsWindows
+    if (isMovingOrResizing || !hwnd || !WinExist("ahk_id " hwnd))
+        return
+    rootHwnd := GetRootManagedWindow(hwnd)
+    if (rootHwnd && wsWindows.Has(rootHwnd))
+        nativeDragHwnd := rootHwnd
+}
+
 OnWindowMoveSizeEnd(hwnd) {
-    global wsWindows, currentWorkspaces, titleBarInfo, isMovingOrResizing
+    global wsWindows, currentWorkspaces, titleBarInfo, isMovingOrResizing, nativeDragHwnd
+    rootHwnd := hwnd ? GetRootManagedWindow(hwnd) : 0
+    wasNative := (nativeDragHwnd != 0 && (nativeDragHwnd == hwnd || (rootHwnd && nativeDragHwnd == rootHwnd)))
+    if (wasNative)
+        nativeDragHwnd := 0
+
     if (isMovingOrResizing || !hwnd || !WinExist("ahk_id " hwnd))
         return
 
-    rootHwnd := GetRootManagedWindow(hwnd)
     if (!rootHwnd || !wsWindows.Has(rootHwnd))
         return
 
     info := wsWindows[rootHwnd]
-    if (info.isOffscreen)
-        return
 
     wx := 0, wy := 0, ww := 0, wh := 0
     try WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " rootHwnd)
-    if IsPosOffscreen(wx, wy, ww, wh)
+    if (info.isOffscreen && IsPosOffscreen(wx, wy, ww, wh))
         return
 
+    wasOffscreen := info.isOffscreen
+    info.isOffscreen := false
+
     wMon := GetWindowMonitor(rootHwnd)
-    if (info.mon != wMon) {
+    targetWs := (info.ws == 0) ? 0 : currentWorkspaces[wMon]
+    if (info.mon != wMon || info.ws != targetWs || wasOffscreen) {
         info.mon := wMon
-        info.ws := currentWorkspaces[wMon]
+        info.ws := targetWs
+        if (targetWs != 0)
+            WorkspaceOrder.ReorderMove(wMon, targetWs, [rootHwnd])
         if IsAppGrouped(rootHwnd)
             SyncAppWindowsLocation(rootHwnd, wMon, info.ws)
         CrossWorkspaceAltTab.RecordActiveWindow(rootHwnd)
@@ -483,6 +588,8 @@ OnWindowMoveSizeEnd(hwnd) {
     }
 
     SaveWindowProps(rootHwnd, info)
+    if (info.ws != 0 && !PocketManager.IsInPocket(rootHwnd))
+        AlignWindowToDesktopState(rootHwnd)
     SetTimer(SaveState, -300)
 
     if titleBarInfo.Has(rootHwnd)
@@ -787,7 +894,30 @@ IsPosOffscreen(x, y, w, h) {
     return true
 }
 
-SetWindowVisibility(hwnd, isVisible) {
+ResolveMonitorFromRects(x, y, rects) {
+    if !(rects is Array)
+        return 0
+    for idx, rect in rects {
+        if !(rect is Object)
+            continue
+        if (x >= rect.l && x < rect.r && y >= rect.t && y < rect.b)
+            return rect.HasOwnProp("mon") ? Integer(rect.mon) : idx
+    }
+    return 0
+}
+
+TryGetMonitorAtPoint(x, y) {
+    rects := []
+    monCount := MonitorGetCount()
+    Loop monCount {
+        mL := 0, mT := 0, mR := 0, mB := 0
+        if MonitorGet(A_Index, &mL, &mT, &mR, &mB)
+            rects.Push({ mon: A_Index, l: mL, t: mT, r: mR, b: mB })
+    }
+    return ResolveMonitorFromRects(x, y, rects)
+}
+
+SetWindowVisibility(hwnd, isVisible, captureGeom := true) {
     global wsWindows
     try {
         if !hwnd || !WinExist("ahk_id " hwnd)
@@ -799,19 +929,21 @@ SetWindowVisibility(hwnd, isVisible) {
 
             wMon := 1
             if wsWindows.Has(hwnd) {
-                wx := 0, wy := 0, ww := 0, wh := 0
-                WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " hwnd)
-                if !IsPosOffscreen(wx, wy, ww, wh) {
-                    style := WinGetStyle("ahk_id " hwnd)
-                    isMax := (style & 0x01000000) ; WS_MAXIMIZE
-                    wsWindows[hwnd].isMax := isMax
-                    wsWindows[hwnd].x := wx
-                    wsWindows[hwnd].y := wy
-                    if (!isMax) {
-                        wsWindows[hwnd].w := ww
-                        wsWindows[hwnd].h := wh
+                if (captureGeom) {
+                    wx := 0, wy := 0, ww := 0, wh := 0
+                    WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " hwnd)
+                    if !IsPosOffscreen(wx, wy, ww, wh) {
+                        style := WinGetStyle("ahk_id " hwnd)
+                        isMax := (style & 0x01000000) ; WS_MAXIMIZE
+                        wsWindows[hwnd].isMax := isMax
+                        wsWindows[hwnd].x := wx
+                        wsWindows[hwnd].y := wy
+                        if (!isMax) {
+                            wsWindows[hwnd].w := ww
+                            wsWindows[hwnd].h := wh
+                        }
+                        SaveWindowProps(hwnd, wsWindows[hwnd])
                     }
-                    SaveWindowProps(hwnd, wsWindows[hwnd])
                 }
                 wMon := wsWindows[hwnd].mon
             } else {
@@ -937,7 +1069,7 @@ ActivateAndCloseOverview(targetHwnd := 0) {
         ForceActivateWindow(targetHwnd)
 }
 
-SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false, suppressOsd := false) {
+SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false, suppressOsd := false, carriedHwnd := 0) {
     global isSwitchingWorkspace, lastSwitchTime, maxWorkspacesPerMon, currentWorkspaces, wsWindows, desktopStates
     if (LayerPeeker.IsActive())
         LayerPeeker.Cancel()
@@ -957,9 +1089,39 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
     if (!closeOverview && OverviewController.isOpen && OverviewController.currentMon != targetMon)
         OverviewController.MoveToMonitor(targetMon)
 
+    if (!carriedHwnd)
+        carriedHwnd := GetActiveDraggedWindow()
+    if (carriedHwnd) {
+        dragRoot := GetRootManagedWindow(carriedHwnd)
+        if (dragRoot)
+            carriedHwnd := dragRoot
+        dragActualMon := 0
+        dwx := 0, dwy := 0, dww := 0, dwh := 0
+        if (WinExist("ahk_id " carriedHwnd)) {
+            try WinGetPos(&dwx, &dwy, &dww, &dwh, "ahk_id " carriedHwnd)
+            if (!IsPosOffscreen(dwx, dwy, dww, dwh))
+                dragActualMon := GetMonitorAtPoint(dwx + (dww > 0 ? dww / 2 : 10), dwy + (dwh > 0 ? dwh / 2 : 10))
+        }
+        carriedHwnd := ResolveCarriedDragWindow(carriedHwnd, wsWindows, targetMon, targetWs, dragActualMon)
+        if (carriedHwnd && !WinExist("ahk_id " carriedHwnd))
+            carriedHwnd := 0
+        if (carriedHwnd) {
+            hasValidRect := (!IsPosOffscreen(dwx, dwy, dww, dwh) && dww > 0 && dwh > 0)
+            CarryDraggedWindowState(carriedHwnd, targetMon, targetWs, wsWindows,
+                hasValidRect ? dwx : "", hasValidRect ? dwy : "", hasValidRect ? dww : "", hasValidRect ? dwh : "",
+                "", (h, info) => SaveWindowProps(h, info))
+        }
+    }
+
     oldWs := currentWorkspaces[targetMon]
     if (oldWs == targetWs) {
-        if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
+        if (carriedHwnd) {
+            AlignWindowToDesktopState(carriedHwnd, false)
+            if (IsAppGrouped(carriedHwnd))
+                SyncAppWindowsLocation(carriedHwnd, targetMon, targetWs)
+            CrossWorkspaceAltTab.RecordActiveWindow(carriedHwnd)
+            SetTimer(SaveState, -200)
+        } else if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
             if (wsWindows.Has(preferredHwnd) && wsWindows[preferredHwnd].isOffscreen) {
                 SetWindowVisibility(preferredHwnd, true)
                 wsWindows[preferredHwnd].isOffscreen := false
@@ -977,7 +1139,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
             ShowOSD(targetWs)
         PocketManager.ApplyLayerHierarchy()
         isSwitchingWorkspace := false
-        if (closeOverview || !OverviewController.isOpen) {
+        if (!carriedHwnd && (closeOverview || !OverviewController.isOpen)) {
             if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
                 rootPref := GetRootManagedWindow(preferredHwnd)
                 if (rootPref && wsWindows.Has(rootPref) && !PocketManager.IsInPocket(rootPref))
@@ -990,9 +1152,11 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
     if (!CrossWorkspaceAltTab.HasPendingSwitch(targetMon)) {
         outHwnd := 0
         try outHwnd := GetRootManagedWindow(WinExist("A"))
+        if (carriedHwnd && outHwnd == carriedHwnd)
+            outHwnd := 0
         if !(outHwnd && wsWindows.Has(outHwnd) && wsWindows[outHwnd].mon == targetMon && wsWindows[outHwnd].ws == oldWs && !wsWindows[outHwnd].isOffscreen && !PocketManager.IsInPocket(outHwnd))
             outHwnd := GetRootManagedWindow(FindTopWindowOnWorkspace(targetMon, oldWs))
-        if (outHwnd && wsWindows.Has(outHwnd) && !PocketManager.IsInPocket(outHwnd))
+        if (outHwnd && outHwnd != carriedHwnd && wsWindows.Has(outHwnd) && !PocketManager.IsInPocket(outHwnd))
             CrossWorkspaceAltTab.RecordActiveWindow(outHwnd)
     }
 
@@ -1001,7 +1165,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
     if (!closeOverview && !OverviewController.isOpen) {
         activeHwnd := 0
         try activeHwnd := WinGetID("A")
-        if (activeHwnd && wsWindows.Has(activeHwnd)) {
+        if (activeHwnd && activeHwnd != carriedHwnd && (!carriedHwnd || !IsWindowOrChildOf(activeHwnd, carriedHwnd)) && wsWindows.Has(activeHwnd)) {
             if (wsWindows[activeHwnd].mon == targetMon && wsWindows[activeHwnd].ws == oldWs)
                 SafeDesktopFocus()
         }
@@ -1009,7 +1173,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
     
     try {
         for hwnd, info in wsWindows {
-            if (PocketManager.IsInPocket(hwnd))
+            if (hwnd == carriedHwnd || PocketManager.IsInPocket(hwnd))
                 continue
 
             if (info.mon == targetMon && info.ws == oldWs && !info.isOffscreen && WinExist("ahk_id " hwnd)) {
@@ -1019,7 +1183,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
         }
 
         for hwnd, info in wsWindows {
-            if (PocketManager.IsInPocket(hwnd))
+            if (hwnd == carriedHwnd || PocketManager.IsInPocket(hwnd))
                 continue
 
             if (info.mon == targetMon && info.ws == targetWs && info.isOffscreen && WinExist("ahk_id " hwnd)) {
@@ -1027,6 +1191,9 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
                 info.isOffscreen := false
             }
         }
+
+        if (carriedHwnd && IsAppGrouped(carriedHwnd))
+            SyncAppWindowsLocation(carriedHwnd, targetMon, targetWs)
 
         PocketManager.OnWorkspaceSwitched(targetMon, targetWs)
 
@@ -1036,7 +1203,10 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
                 AlignWindowToDesktopState(hwnd, false)
         }
 
-        if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
+        if (carriedHwnd) {
+            DllCall("user32\SetWindowPos", "ptr", carriedHwnd, "ptr", 0, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0013)
+            AlignWindowToDesktopState(carriedHwnd, false)
+        } else if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
             RestoreMinimizedIfNeeded(preferredHwnd)
             target := GetTopActiveWindow(preferredHwnd)
             if (closeOverview)
@@ -1063,15 +1233,20 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
         OverviewController.PushStateToWeb(targetMon)
     } else {
         activatedHwnd := 0
-        if (preferredHwnd && WinExist("ahk_id " preferredHwnd))
-            activatedHwnd := GetRootManagedWindow(preferredHwnd)
-        if (!activatedHwnd) {
-            try fgAfter := WinExist("A")
-            if (fgAfter)
-                activatedHwnd := GetRootManagedWindow(fgAfter)
+        if (carriedHwnd) {
+            activatedHwnd := carriedHwnd
+            CrossWorkspaceAltTab.RecordActiveWindow(carriedHwnd)
+        } else {
+            if (preferredHwnd && WinExist("ahk_id " preferredHwnd))
+                activatedHwnd := GetRootManagedWindow(preferredHwnd)
+            if (!activatedHwnd) {
+                try fgAfter := WinExist("A")
+                if (fgAfter)
+                    activatedHwnd := GetRootManagedWindow(fgAfter)
+            }
+            if (activatedHwnd && (!wsWindows.Has(activatedHwnd) || wsWindows[activatedHwnd].mon != targetMon || wsWindows[activatedHwnd].ws != targetWs || PocketManager.IsInPocket(activatedHwnd)))
+                activatedHwnd := 0
         }
-        if (activatedHwnd && (!wsWindows.Has(activatedHwnd) || wsWindows[activatedHwnd].mon != targetMon || wsWindows[activatedHwnd].ws != targetWs || PocketManager.IsInPocket(activatedHwnd)))
-            activatedHwnd := 0
 
         CrossWorkspaceAltTab.MarkPendingSwitch(targetMon, targetWs, activatedHwnd)
         if (!HotkeyManager.IsPrimaryModifierDown())
@@ -1323,6 +1498,183 @@ MoveWindowToWorkspace(activeHwnd, targetWs) {
             SafeDesktopFocus()
     } finally {
         isSwitchingWorkspace := false
+    }
+}
+
+ComputeRehomeGeometry(info, srcArea, dstArea, targetMon, targetWs, targetCurWs) {
+    srcMon := info.HasOwnProp("mon") ? Integer(info.mon) : 1
+    srcWs := info.HasOwnProp("ws") ? Integer(info.ws) : 0
+    wasOffscreen := info.HasOwnProp("isOffscreen") ? !!info.isOffscreen : false
+    srcX := info.HasOwnProp("x") ? info.x : 0
+    srcY := info.HasOwnProp("y") ? info.y : 0
+    srcW := info.HasOwnProp("w") ? info.w : 800
+    srcH := info.HasOwnProp("h") ? info.h : 600
+    wasMax := info.HasOwnProp("isMax") ? !!info.isMax : false
+
+    sameSlot := (srcMon == targetMon && srcWs == targetWs)
+    crossMon := (srcMon != targetMon)
+    shouldBeVisible := (targetWs == targetCurWs)
+
+    newX := srcX, newY := srcY, newW := srcW, newH := srcH
+    if (!sameSlot && crossMon && (srcArea is Object) && (dstArea is Object)) {
+        remapped := AppRules.RemapRectToMonitor(srcX, srcY, srcW, srcH, srcArea, dstArea, wasMax)
+        newX := remapped.x
+        newY := remapped.y
+        newW := remapped.w
+        newH := remapped.h
+    }
+
+    return {
+        sameSlot: sameSlot,
+        crossMon: crossMon,
+        mon: targetMon,
+        ws: targetWs,
+        x: newX,
+        y: newY,
+        w: newW,
+        h: newH,
+        isMax: wasMax,
+        shouldBeVisible: shouldBeVisible,
+        isOffscreen: sameSlot ? wasOffscreen : !shouldBeVisible,
+        wasOffscreen: wasOffscreen,
+        needRestoreBeforeMove: !sameSlot && shouldBeVisible && wasMax && (crossMon || wasOffscreen),
+        needShowMaximized: !sameSlot && shouldBeVisible && wasMax && (crossMon || wasOffscreen),
+        needParkOffscreen: !sameSlot && !shouldBeVisible && !wasOffscreen,
+        needReparkOffscreen: !sameSlot && !shouldBeVisible && wasOffscreen && crossMon
+    }
+}
+
+RehomeWindowsToDesktop(hwnds, targetMon, targetWs, beforeHwnd := 0) {
+    global wsWindows, currentWorkspaces, maxWorkspacesPerMon, isSwitchingWorkspace, isMovingOrResizing
+    targetMon := Integer(targetMon)
+    targetWs := Integer(targetWs)
+    beforeHwnd := Integer(beforeHwnd)
+
+    monCount := MonitorGetCount()
+    if (targetMon < 1 || targetMon > monCount)
+        return false
+    maxWs := maxWorkspacesPerMon.Has(targetMon) ? maxWorkspacesPerMon[targetMon] : 8
+    if (targetWs < 1 || targetWs > maxWs)
+        return false
+    if !(hwnds is Array) || hwnds.Length == 0
+        return false
+
+    prevSwitch := isSwitchingWorkspace
+    prevMove := isMovingOrResizing
+    isSwitchingWorkspace := true
+    isMovingOrResizing := true
+    try {
+        validHwnds := []
+        seen := Map()
+        for rawH in hwnds {
+            h := Integer(rawH)
+            if (h > 0 && !seen.Has(h) && WinExist("ahk_id " h) && wsWindows.Has(h)) {
+                seen[h] := true
+                validHwnds.Push(h)
+            }
+        }
+        if (validHwnds.Length == 0)
+            return false
+
+        targetCurWs := currentWorkspaces.Has(targetMon) ? currentWorkspaces[targetMon] : 1
+        dstArea := AppRules.GetMonitorWorkAreaRect(targetMon)
+        touchedMax := false
+
+        for h in validHwnds {
+            info := wsWindows[h]
+            if (info.ws == 0 || PocketManager.IsInPocket(h)) {
+                PocketManager.RemoveWindow(h, false)
+            }
+
+            srcMon := info.mon
+            srcWs := info.ws
+            wasOffscreen := !!info.isOffscreen
+
+            if (srcMon == targetMon && srcWs == targetWs)
+                continue
+
+            srcX := info.HasOwnProp("x") ? info.x : 0
+            srcY := info.HasOwnProp("y") ? info.y : 0
+            srcW := info.HasOwnProp("w") ? info.w : 800
+            srcH := info.HasOwnProp("h") ? info.h : 600
+            wasMax := info.HasOwnProp("isMax") ? !!info.isMax : false
+
+            if (!wasOffscreen) {
+                mm := 0
+                try mm := WinGetMinMax("ahk_id " h)
+                if (mm == 1) {
+                    wasMax := true
+                    if (srcW <= 0 || srcH <= 0) {
+                        wx := 0, wy := 0, ww := 0, wh := 0
+                        try WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " h)
+                        if (!IsPosOffscreen(wx, wy, ww, wh)) {
+                            srcX := wx, srcY := wy, srcW := ww, srcH := wh
+                        }
+                    }
+                } else {
+                    wasMax := false
+                    wx := 0, wy := 0, ww := 0, wh := 0
+                    try WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " h)
+                    if (!IsPosOffscreen(wx, wy, ww, wh)) {
+                        srcX := wx, srcY := wy, srcW := ww, srcH := wh
+                    }
+                }
+            }
+
+            srcInfo := {
+                mon: srcMon,
+                ws: srcWs,
+                isOffscreen: wasOffscreen,
+                x: srcX, y: srcY, w: srcW, h: srcH,
+                isMax: wasMax
+            }
+            srcArea := (srcMon != targetMon) ? AppRules.GetMonitorWorkAreaRect(srcMon) : 0
+            plan := ComputeRehomeGeometry(srcInfo, srcArea, dstArea, targetMon, targetWs, targetCurWs)
+
+            info.x := plan.x
+            info.y := plan.y
+            info.w := plan.w
+            info.h := plan.h
+            info.isMax := plan.isMax
+            info.mon := plan.mon
+            info.ws := plan.ws
+            info.isOffscreen := plan.isOffscreen
+
+            if (plan.shouldBeVisible) {
+                if (plan.isMax) {
+                    if (plan.needRestoreBeforeMove) {
+                        mmNow := 0
+                        try mmNow := WinGetMinMax("ahk_id " h)
+                        if (mmNow == 1)
+                            try DllCall("user32\ShowWindow", "ptr", h, "int", 9) ; SW_RESTORE
+                        try DllCall("user32\SetWindowPos", "ptr", h, "ptr", 0, "int", info.x, "int", info.y, "int", info.w, "int", info.h, "uint", 0x0014) ; SWP_NOZORDER|SWP_NOACTIVATE
+                        try DllCall("user32\ShowWindow", "ptr", h, "int", 3) ; SW_SHOWMAXIMIZED
+                        touchedMax := true
+                    }
+                } else {
+                    try DllCall("user32\SetWindowPos", "ptr", h, "ptr", 0, "int", info.x, "int", info.y, "int", info.w, "int", info.h, "uint", 0x0014) ; SWP_NOZORDER|SWP_NOACTIVATE
+                }
+                AlignWindowToDesktopState(h, false)
+            } else {
+                if (plan.needParkOffscreen) {
+                    SetWindowVisibility(h, false, false)
+                } else if (plan.needReparkOffscreen) {
+                    off := GetOffscreenCoords(h, targetMon)
+                    try DllCall("user32\SetWindowPos", "ptr", h, "ptr", 0, "int", off.x, "int", off.y, "int", 0, "int", 0, "uint", 0x4015) ; SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOSIZE
+                }
+            }
+
+            SaveWindowProps(h, info)
+        }
+
+        WorkspaceOrder.ReorderMove(targetMon, targetWs, validHwnds, beforeHwnd)
+        SaveState()
+        if (touchedMax && OverviewController.isOpen)
+            OverviewController.EnsureTopmost()
+        return true
+    } finally {
+        isSwitchingWorkspace := prevSwitch
+        isMovingOrResizing := prevMove
     }
 }
 

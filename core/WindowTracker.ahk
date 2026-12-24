@@ -68,6 +68,8 @@ OnWinEvent(hHook, event, hwnd, idObject, idChild, dwEventThread, dwmsEventTime) 
             if (rootHwnd) {
                 HandleWindowActivation(rootHwnd, false, hwnd)
             }
+        } else if (event == 0x000A) { ; EVENT_SYSTEM_MOVESIZESTART
+            OnWindowMoveSizeStart(hwnd)
         } else if (event == 0x000B) { ; EVENT_SYSTEM_MOVESIZEEND
             OnWindowMoveSizeEnd(hwnd)
             if PocketManager.IsInPocket(hwnd) {

@@ -1285,6 +1285,142 @@ peekerCode := FileRead(A_ScriptDir "\..\modules\Peeker\LayerPeeker.ahk", "UTF-8"
 AssertTrue("PocketManager uses IsOverviewHwnd", InStr(pocketCode, "OverviewController.IsOverviewHwnd") > 0)
 AssertTrue("LayerPeeker uses IsOverviewHwnd", InStr(peekerCode, "OverviewController.IsOverviewHwnd") > 0)
 
+; ----------------------------------------------------- Drag + SwitchWorkspace carry
+
+wsWindowOrder := Map()
+dragMap := Map(
+    101, { mon: 1, ws: 1, isOffscreen: false, x: 100, y: 120, w: 800, h: 600, isMax: false },
+    102, { mon: 1, ws: 0, isOffscreen: false, x: 50, y: 50, w: 400, h: 300, isMax: false },
+    103, { mon: 2, ws: 1, isOffscreen: false, x: 2600, y: 100, w: 700, h: 500, isMax: false }
+)
+wsWindowOrder["1_1"] := [101]
+wsWindowOrder["1_3"] := [201]
+
+AssertEq("ResolveCarriedDragWindow rejects 0", ResolveCarriedDragWindow(0, dragMap, 1, 3), 0)
+AssertEq("ResolveCarriedDragWindow rejects unmanaged", ResolveCarriedDragWindow(999, dragMap, 1, 3), 0)
+AssertEq("ResolveCarriedDragWindow rejects pocket ws=0", ResolveCarriedDragWindow(102, dragMap, 1, 3), 0)
+AssertEq("ResolveCarriedDragWindow rejects other monitor without cross-mon", ResolveCarriedDragWindow(103, dragMap, 1, 3), 0)
+AssertEq("ResolveCarriedDragWindow accepts same monitor", ResolveCarriedDragWindow(101, dragMap, 1, 3), 101)
+AssertEq("ResolveCarriedDragWindow accepts cross-monitor drag onto targetMon", ResolveCarriedDragWindow(103, dragMap, 1, 3, 1), 103)
+
+savedCalls := []
+carryOk := CarryDraggedWindowState(101, 1, 3, dragMap, 220, 240, 810, 610, "", (h, info) => savedCalls.Push(h))
+AssertTrue("CarryDraggedWindowState succeeds for managed window", carryOk)
+AssertEq("CarryDraggedWindowState updates mon", dragMap[101].mon, 1)
+AssertEq("CarryDraggedWindowState updates ws", dragMap[101].ws, 3)
+AssertEq("CarryDraggedWindowState clears isOffscreen", dragMap[101].isOffscreen ? 1 : 0, 0)
+AssertEq("CarryDraggedWindowState updates x", dragMap[101].x, 220)
+AssertEq("CarryDraggedWindowState updates y", dragMap[101].y, 240)
+AssertEq("CarryDraggedWindowState removes from old ws order", wsWindowOrder["1_1"].Length, 0)
+AssertEq("CarryDraggedWindowState appends to target ws order", JSON.Dump(wsWindowOrder["1_3"]), "[201, 101]")
+AssertEq("CarryDraggedWindowState invokes SaveWindowProps callback", savedCalls.Length, 1)
+AssertTrue("CarryDraggedWindowState refuses pocket ws=0", !CarryDraggedWindowState(102, 1, 3, dragMap))
+AssertEq("Pocket window stays on ws=0", dragMap[102].ws, 0)
+wsWindowOrder := Map()
+
+; ------------------------------------------ Cross-monitor Overview rehoming
+
+monRects := [
+    { mon: 1, l: 0, t: 0, r: 2560, b: 1440 },
+    { mon: 2, l: 3200, t: 0, r: 4550, b: 2400 },
+    { mon: 3, l: -1920, t: -100, r: 0, b: 980 }
+]
+AssertEq("ResolveMonitorFromRects matches primary", ResolveMonitorFromRects(100, 100, monRects), 1)
+AssertEq("ResolveMonitorFromRects matches offset monitor", ResolveMonitorFromRects(3500, 2000, monRects), 2)
+AssertEq("ResolveMonitorFromRects matches negative coords", ResolveMonitorFromRects(-500, 100, monRects), 3)
+AssertEq("ResolveMonitorFromRects rejects right edge exclusive", ResolveMonitorFromRects(2560, 100, monRects), 0)
+AssertEq("ResolveMonitorFromRects returns 0 in gap", ResolveMonitorFromRects(2800, 500, monRects), 0)
+AssertEq("ResolveMonitorFromRects returns 0 outside all", ResolveMonitorFromRects(9999, 9999, monRects), 0)
+AssertEq("ResolveMonitorFromRects returns 0 for empty list", ResolveMonitorFromRects(10, 10, []), 0)
+
+srcAreaA := { l: 0, t: 0, r: 2560, b: 1440 }
+dstAreaB := { l: 3200, t: 0, r: 4550, b: 2400 }
+
+; visible -> active targetWs on same monitor
+p1 := ComputeRehomeGeometry({ mon: 1, ws: 1, isOffscreen: false, x: 100, y: 120, w: 800, h: 600, isMax: false }, 0, srcAreaA, 1, 2, 2)
+AssertTrue("Rehome visible->active same mon not sameSlot", !p1.sameSlot)
+AssertTrue("Rehome visible->active same mon shouldBeVisible", p1.shouldBeVisible)
+AssertTrue("Rehome visible->active same mon clears offscreen", !p1.isOffscreen)
+AssertTrue("Rehome visible->active same mon no park", !p1.needParkOffscreen)
+AssertEq("Rehome visible->active same mon keeps x", p1.x, 100)
+
+; visible -> inactive targetWs on same monitor
+p2 := ComputeRehomeGeometry({ mon: 1, ws: 1, isOffscreen: false, x: 100, y: 120, w: 800, h: 600, isMax: false }, 0, srcAreaA, 1, 3, 2)
+AssertTrue("Rehome visible->inactive same mon sets offscreen", p2.isOffscreen)
+AssertTrue("Rehome visible->inactive same mon parks offscreen", p2.needParkOffscreen)
+AssertTrue("Rehome visible->inactive same mon no repark", !p2.needReparkOffscreen)
+
+; offscreen -> active targetWs on same monitor
+p3 := ComputeRehomeGeometry({ mon: 1, ws: 3, isOffscreen: true, x: 150, y: 160, w: 700, h: 500, isMax: false }, 0, srcAreaA, 1, 2, 2)
+AssertTrue("Rehome offscreen->active same mon visible", p3.shouldBeVisible)
+AssertTrue("Rehome offscreen->active same mon clears offscreen", !p3.isOffscreen)
+AssertTrue("Rehome offscreen->active same mon no park", !p3.needParkOffscreen)
+
+; offscreen -> inactive targetWs on same monitor
+p4 := ComputeRehomeGeometry({ mon: 1, ws: 3, isOffscreen: true, x: 150, y: 160, w: 700, h: 500, isMax: false }, 0, srcAreaA, 1, 4, 2)
+AssertTrue("Rehome offscreen->inactive same mon stays offscreen", p4.isOffscreen)
+AssertTrue("Rehome offscreen->inactive same mon no park", !p4.needParkOffscreen)
+AssertTrue("Rehome offscreen->inactive same mon no repark", !p4.needReparkOffscreen)
+
+; cross-monitor visible -> inactive targetWs remaps and parks without overwrite
+p5 := ComputeRehomeGeometry({ mon: 1, ws: 1, isOffscreen: false, x: 100, y: 100, w: 2000, h: 1200, isMax: false }, srcAreaA, dstAreaB, 2, 3, 1)
+AssertTrue("Rehome cross-mon normal marks crossMon", p5.crossMon)
+AssertTrue("Rehome cross-mon normal remaps into dst x", p5.x >= dstAreaB.l && p5.x + p5.w <= dstAreaB.r)
+AssertTrue("Rehome cross-mon normal clamps width to dst", p5.w == 1350)
+AssertTrue("Rehome cross-mon normal parks offscreen", p5.needParkOffscreen)
+AssertTrue("Rehome cross-mon normal sets offscreen", p5.isOffscreen)
+
+; cross-monitor offscreen -> inactive targetWs remaps and reparks
+p6 := ComputeRehomeGeometry({ mon: 1, ws: 2, isOffscreen: true, x: 200, y: 200, w: 900, h: 700, isMax: false }, srcAreaA, dstAreaB, 2, 4, 1)
+AssertTrue("Rehome cross-mon offscreen->inactive reparks", p6.needReparkOffscreen)
+AssertTrue("Rehome cross-mon offscreen->inactive no park", !p6.needParkOffscreen)
+AssertTrue("Rehome cross-mon offscreen->inactive remaps into dst", p6.x >= dstAreaB.l && p6.y >= dstAreaB.t)
+
+; cross-monitor maximized -> active targetWs restores before move and re-maximizes
+p7 := ComputeRehomeGeometry({ mon: 1, ws: 1, isOffscreen: false, x: 0, y: 0, w: 2560, h: 1440, isMax: true }, srcAreaA, dstAreaB, 2, 1, 1)
+AssertTrue("Rehome cross-mon max sets isMax", p7.isMax)
+AssertEq("Rehome cross-mon max rect x", p7.x, dstAreaB.l)
+AssertEq("Rehome cross-mon max rect w", p7.w, dstAreaB.r - dstAreaB.l)
+AssertEq("Rehome cross-mon max rect h", p7.h, dstAreaB.b - dstAreaB.t)
+AssertTrue("Rehome cross-mon max restores before move", p7.needRestoreBeforeMove)
+AssertTrue("Rehome cross-mon max re-maximizes", p7.needShowMaximized)
+
+; pocket window (ws=0) -> active workspace
+p8 := ComputeRehomeGeometry({ mon: 1, ws: 0, isOffscreen: true, x: 100, y: 100, w: 600, h: 400, isMax: false }, srcAreaA, dstAreaB, 2, 1, 1)
+AssertTrue("Rehome pocket ws=0 is not sameSlot", !p8.sameSlot)
+AssertEq("Rehome pocket ws=0 updates ws", p8.ws, 1)
+AssertEq("Rehome pocket ws=0 updates mon", p8.mon, 2)
+AssertTrue("Rehome pocket ws=0 clears offscreen", !p8.isOffscreen)
+
+; same slot reorder-only
+p9 := ComputeRehomeGeometry({ mon: 2, ws: 3, isOffscreen: false, x: 3300, y: 100, w: 600, h: 400, isMax: false }, dstAreaB, dstAreaB, 2, 3, 3)
+AssertTrue("Rehome same slot detected", p9.sameSlot)
+
+; OverviewController.NormalizePointToBounds
+n1 := OverviewController.NormalizePointToBounds(1280, 720, { x: 0, y: 0, w: 2560, h: 1440 })
+AssertEq("NormalizePointToBounds center x", n1.nx, 0.5)
+AssertEq("NormalizePointToBounds center y", n1.ny, 0.5)
+n2 := OverviewController.NormalizePointToBounds(3875, 1200, { x: 3200, y: 0, w: 1350, h: 2400 })
+AssertEq("NormalizePointToBounds offset mon x", n2.nx, 0.5)
+AssertEq("NormalizePointToBounds offset mon y", n2.ny, 0.5)
+n3 := OverviewController.NormalizePointToBounds(-100, 3000, { x: 0, y: 0, w: 2560, h: 1440 })
+AssertEq("NormalizePointToBounds clamps low x", n3.nx, 0.0)
+AssertEq("NormalizePointToBounds clamps high y", n3.ny, 1.0)
+n4 := OverviewController.NormalizePointToBounds(50, 50, { x: 0, y: 0, w: 0, h: 0 })
+AssertEq("NormalizePointToBounds degenerate w", n4.nx, 0.0)
+AssertEq("NormalizePointToBounds degenerate h", n4.ny, 0.0)
+
+ovCode := FileRead(A_ScriptDir "\..\modules\Overview\OverviewController.ahk", "UTF-8")
+wsMgrCode := FileRead(A_ScriptDir "\..\modules\Workspaces\WorkspaceManager.ahk", "UTF-8")
+AssertTrue("PocketManager RemoveWindow supports reassign flag", InStr(pocketCode, "RemoveWindow(hwnd, reassign := true)") > 0)
+AssertTrue("WorkspaceManager SetWindowVisibility supports captureGeom flag", InStr(wsMgrCode, "SetWindowVisibility(hwnd, isVisible, captureGeom := true)") > 0)
+AssertTrue("WorkspaceManager defines RehomeWindowsToDesktop", InStr(wsMgrCode, "RehomeWindowsToDesktop(hwnds, targetMon, targetWs, beforeHwnd := 0)") > 0)
+AssertTrue("OverviewController handles WINDOW_DRAG_START", InStr(ovCode, "WINDOW_DRAG_START") > 0)
+AssertTrue("OverviewController handles WINDOW_DRAG_DROP", InStr(ovCode, "WINDOW_DRAG_DROP") > 0)
+AssertTrue("OverviewController emits DRAG_SYNC", InStr(ovCode, "DRAG_SYNC") > 0)
+AssertTrue("OverviewController emits DRAG_DROP", InStr(ovCode, "DRAG_DROP") > 0)
+AssertTrue("OverviewController emits DRAG_CLEAR", InStr(ovCode, "DRAG_CLEAR") > 0)
+
 ; ------------------------------------------------------- AHK v1 leftovers
 
 ; AHK v1 built-ins that no longer exist in v2. They only produce a VarUnset
