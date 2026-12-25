@@ -28,6 +28,12 @@ const DEFAULT_CONFIG = {
       "cornerRadius": 12,
       "design": "default"
     },
+    "pinnedBorder": {
+      "color": "#0078D7",
+      "enabled": 1,
+      "opacity": 90,
+      "width": 2
+    },
     "radialMenu": {
       "accentColor": "#0078D7",
       "backgroundColor": "#1A1A1A",

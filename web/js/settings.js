@@ -88,7 +88,7 @@ function saveConfigToStorage() {
 }
 
 function normalizeConfigState(cfg) {
-  const next = (cfg && typeof cfg === "object") ? cfg : {};
+  const next = (cfg && typeof cfg === "object" && !Array.isArray(cfg)) ? cfg : {};
   if (!next.hotkeys || typeof next.hotkeys !== "object" || Array.isArray(next.hotkeys)) {
     next.hotkeys = {};
   }
@@ -100,8 +100,33 @@ function normalizeConfigState(cfg) {
     ? "default"
     : String(rawProfile);
   next.hotkeys.activeProfile = profileName;
-  if (!next.hotkeys.profiles[profileName] || typeof next.hotkeys.profiles[profileName] !== "object") {
+  if (!next.hotkeys.profiles[profileName] || typeof next.hotkeys.profiles[profileName] !== "object" || Array.isArray(next.hotkeys.profiles[profileName])) {
     next.hotkeys.profiles[profileName] = {};
+  }
+  // Older AHK JSON.Load builds could persist empty arrays as {}. Normalize every
+  // profile bind list and known array field so UI rendering cannot throw.
+  for (const pName of Object.keys(next.hotkeys.profiles)) {
+    const pMap = next.hotkeys.profiles[pName];
+    if (!pMap || typeof pMap !== "object" || Array.isArray(pMap)) {
+      next.hotkeys.profiles[pName] = {};
+      continue;
+    }
+    for (const actKey of Object.keys(pMap)) {
+      const val = pMap[actKey];
+      if (!Array.isArray(val)) {
+        pMap[actKey] = (typeof val === "string" && val.trim()) ? [val] : [];
+      } else {
+        pMap[actKey] = val.filter(item => typeof item === "string");
+      }
+    }
+  }
+  if (!next.rules || typeof next.rules !== "object" || Array.isArray(next.rules)) {
+    next.rules = {};
+  }
+  for (const rk of ["groupedProcesses", "ignoreProcesses", "appAssignments"]) {
+    if (!Array.isArray(next.rules[rk])) {
+      next.rules[rk] = [];
+    }
   }
   return next;
 }
@@ -204,7 +229,7 @@ function setPropertyByPath(obj, path, value) {
 }
 
 function sendToAhk(action, payload) {
-  if (action !== "SETTINGS_READY" && action !== "START_KEY_RECORDING" && action !== "STOP_KEY_RECORDING" && action !== "PREVIEW_OSD") {
+  if (action !== "SETTINGS_READY" && action !== "START_KEY_RECORDING" && action !== "STOP_KEY_RECORDING" && action !== "PREVIEW_OSD" && action !== "PREVIEW_PINNED_BORDER" && action !== "CLEAR_PINNED_BORDER_PREVIEW") {
     setSavingStatus(true);
     setTimeout(() => setSavingStatus(false), 250);
   }
@@ -296,16 +321,16 @@ function renderLanguageOptions() {
     popup.appendChild(option);
   });
 
-  setLanguage(currentLang);
+  setLanguage(currentLang, false);
 }
 
-function setLanguage(lang) {
+function setLanguage(lang, persist = true) {
   const dictionaries = window.I18N || {};
   if (!dictionaries[lang]) lang = "en";
 
   currentLang = lang;
   currentConfig.language = lang;
-  saveConfigToStorage();
+  if (persist) saveConfigToStorage();
 
   const meta = (window.LANGUAGES || []).find(language => language.code === lang);
   const currentLabel = document.getElementById("lang-current-label");
@@ -334,7 +359,7 @@ function setLanguage(lang) {
   updatePageTitle();
   renderPrimaryModifierBar();
   renderHotkeysList();
-  sendToAhk("SET_SETTING", { key: "language", value: lang });
+  if (persist) sendToAhk("SET_SETTING", { key: "language", value: lang });
 }
 
 function switchTab(tabId) {
@@ -503,6 +528,23 @@ function syncFormValues() {
   document.getElementById("app_pocketBorderWidth").value = currentConfig.appearance.colors.pocketBorderWidth;
   syncColorControl("appearance.colors.snapPreview", "col_snapPreview", "text_col_snapPreview", "box_col_snapPreview");
 
+  const elPinnedEnabled = document.getElementById("app_pinnedBorder_enabled");
+  if (elPinnedEnabled) {
+    elPinnedEnabled.checked = isPinnedBorderEnabled();
+  }
+  syncColorControl("appearance.pinnedBorder.color", "col_pinnedBorder_color", "text_pinnedBorder_color", "box_pinnedBorder_color", "#0078D7");
+  const elPinnedWidth = document.getElementById("app_pinnedBorder_width");
+  if (elPinnedWidth) {
+    const pbW = getPropertyByPath(currentConfig, "appearance.pinnedBorder.width");
+    elPinnedWidth.value = (pbW !== undefined) ? pbW : 2;
+  }
+  const elPinnedOpacity = document.getElementById("app_pinnedBorder_opacity");
+  if (elPinnedOpacity) {
+    const pbOp = getPropertyByPath(currentConfig, "appearance.pinnedBorder.opacity");
+    elPinnedOpacity.value = (pbOp !== undefined) ? pbOp : 90;
+  }
+  updatePinnedBorderControlsState();
+
   syncColorControl("appearance.osd.backgroundColor", "col_osd_bgColor", "text_osd_bgColor", "box_osd_bgColor");
   const elOsdBgOpacity = document.getElementById("app_osd_bgOpacity");
   if (elOsdBgOpacity) {
@@ -554,6 +596,48 @@ function updatePocketControlsState() {
     const row = document.getElementById(rowId);
     if (row) row.classList.toggle("is-disabled", !enabled);
   }
+}
+
+function isPinnedBorderEnabled() {
+  const val = getPropertyByPath(currentConfig, "appearance.pinnedBorder.enabled");
+  return (val === undefined) ? true : !!val;
+}
+
+function onPinnedBorderEnabledChange(checked) {
+  updateSetting("appearance.pinnedBorder.enabled", checked ? 1 : 0);
+  updatePinnedBorderControlsState();
+}
+
+function updatePinnedBorderControlsState() {
+  const enabled = isPinnedBorderEnabled();
+  for (const rowId of ["row_pinnedBorder_color", "row_pinnedBorder_width", "row_pinnedBorder_opacity"]) {
+    const row = document.getElementById(rowId);
+    if (row) row.classList.toggle("is-disabled", !enabled);
+  }
+}
+
+function sendPinnedBorderPreview() {
+  const enabled = isPinnedBorderEnabled();
+  const color = getPropertyByPath(currentConfig, "appearance.pinnedBorder.color") || "#0078D7";
+  const wRaw = getPropertyByPath(currentConfig, "appearance.pinnedBorder.width");
+  const width = (wRaw !== undefined) ? wRaw : 2;
+  const opRaw = getPropertyByPath(currentConfig, "appearance.pinnedBorder.opacity");
+  const opacity = (opRaw !== undefined) ? opRaw : 90;
+  sendToAhk("PREVIEW_PINNED_BORDER", { enabled: enabled ? 1 : 0, color, width, opacity });
+}
+
+function onPinnedBorderColorLive(hex) {
+  setPropertyByPath(currentConfig, "appearance.pinnedBorder.color", hex);
+  syncColorControl("appearance.pinnedBorder.color", "col_pinnedBorder_color", "text_pinnedBorder_color", "box_pinnedBorder_color", "#0078D7");
+  sendPinnedBorderPreview();
+}
+
+function onPinnedBorderNumberLive(configPath, rawVal, minVal, maxVal) {
+  const num = parseInt(rawVal, 10);
+  if (isNaN(num)) return;
+  const clamped = Math.min(maxVal, Math.max(minVal, num));
+  setPropertyByPath(currentConfig, configPath, clamped);
+  sendPinnedBorderPreview();
 }
 
 function getPeekerMode() {
@@ -917,6 +1001,11 @@ function resetActiveTab() {
   }
 }
 
+function valuesEqualNormalized(a, b) {
+  const norm = (v) => (typeof v === "boolean") ? (v ? 1 : 0) : v;
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+}
+
 function updateResetButtonsStatus() {
   document.querySelectorAll(".btn-reset").forEach(btn => {
     const onclickAttr = btn.getAttribute("onclick");
@@ -926,7 +1015,7 @@ function updateResetButtonsStatus() {
     const path = match[1];
     const currVal = getPropertyByPath(currentConfig, path);
     const defVal = getPropertyByPath(window.DEFAULT_CONFIG, path);
-    const isModified = JSON.stringify(currVal) !== JSON.stringify(defVal);
+    const isModified = !valuesEqualNormalized(currVal, defVal);
     btn.classList.toggle("is-modified", isModified);
   });
 }
@@ -1447,7 +1536,10 @@ function renderHotkeysList() {
     if (pocketDisabled && act.group === "pocket") return;
     const title = t(act.i18nTitle, act.param ? { n: act.param } : null);
     const desc = t(act.i18nDesc, act.param ? { n: act.param } : null);
-    const assignedBinds = binds[act.key] || [];
+    const rawAssigned = binds[act.key];
+    const assignedBinds = Array.isArray(rawAssigned)
+      ? rawAssigned.filter(b => typeof b === "string")
+      : (typeof rawAssigned === "string" && rawAssigned.trim() ? [rawAssigned] : []);
 
     if (currentSearchQuery) {
       const matchTitle = title.toLowerCase().includes(currentSearchQuery);
@@ -1461,7 +1553,7 @@ function renderHotkeysList() {
       title: title,
       desc: desc,
       assigned: assignedBinds,
-      defaults: defBinds[act.key] || [],
+      defaults: Array.isArray(defBinds[act.key]) ? defBinds[act.key] : [],
       blockedReason: getPeekerBlockedReason(act.key)
     });
   });
@@ -1545,7 +1637,7 @@ function escapeHtml(str) {
 
 function removeKeybind(actionKey, index) {
   const binds = getActiveProfileBinds();
-  if (binds[actionKey]) {
+  if (Array.isArray(binds[actionKey])) {
     binds[actionKey].splice(index, 1);
     saveConfigToStorage();
     renderHotkeysList();
@@ -2261,7 +2353,7 @@ function handleAhkMessage(msg) {
     }
     saveConfigToStorage();
     applyTheme(lastSystemTheme);
-    setLanguage(currentLang);
+    setLanguage(currentLang, false);
     syncFormValues();
   }
 }
@@ -2274,13 +2366,20 @@ if (window.chrome && window.chrome.webview) {
 
 document.addEventListener("DOMContentLoaded", () => {
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme({
-    dark: prefersDark,
-    accent: "#0078D7",
-    os: document.documentElement.getAttribute("data-os") || "win11"
-  });
-  renderLanguageOptions();
-  syncFormValues();
-  sendToAhk("SETTINGS_READY", {});
-  requestRunningApps();
+  try {
+    applyTheme({
+      dark: prefersDark,
+      accent: "#0078D7",
+      os: document.documentElement.getAttribute("data-os") || "win11"
+    });
+    renderLanguageOptions();
+    syncFormValues();
+  } catch (err) {
+    if (typeof console !== "undefined" && console.error) {
+      console.error("Settings initial render failed:", err);
+    }
+  } finally {
+    sendToAhk("SETTINGS_READY", {});
+    requestRunningApps();
+  }
 });

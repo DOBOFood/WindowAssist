@@ -1205,6 +1205,7 @@ OpenSettingsWindow() {
     settingsGui.OnEvent("Size", (guiObj, minMax, w, h) => WebViewManager.Resize(webInst, w, h))
     settingsGui.OnEvent("Close", (guiObj) => (
         HotkeyManager.StopRecording(),
+        PinnedBorderManager.ClearPreview(),
         Theme.Detach(),
         WebViewManager.Destroy(guiObj.Hwnd),
         settingsGui := 0,
@@ -1334,6 +1335,16 @@ SettingsIPCHandler(data, webInst, settingsGui := 0) {
                 OverviewController.PushStateToWeb(OverviewController.currentMon)
             }
         }
+    }
+    else if (action == "PREVIEW_PINNED_BORDER") {
+        enabled := data.Has("enabled") ? !!data["enabled"] : ConfigManager.Get("appearance.pinnedBorder.enabled", true)
+        color := data.Has("color") ? String(data["color"]) : ConfigManager.Get("appearance.pinnedBorder.color", "#0078D7")
+        width := data.Has("width") ? data["width"] : ConfigManager.Get("appearance.pinnedBorder.width", 2)
+        opacity := data.Has("opacity") ? data["opacity"] : ConfigManager.Get("appearance.pinnedBorder.opacity", 90)
+        PinnedBorderManager.ApplyPreview(enabled, color, width, opacity)
+    }
+    else if (action == "CLEAR_PINNED_BORDER_PREVIEW") {
+        PinnedBorderManager.ClearPreview()
     }
     else if (action == "EXPORT_SETTINGS") {
         prompt := data.Has("title") && data["title"] != "" ? data["title"] : "Export WindowAssist settings"

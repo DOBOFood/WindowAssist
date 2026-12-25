@@ -204,6 +204,16 @@ const I18N = {
     col_snapPreview: "Подсветка прилипания к краям (Aero Snap)",
     col_snapPreview_desc: "Цвет области предпросмотра при перетаскивании окна к краю или углу экрана",
 
+    groupPinnedBorder: "Рамка закреплённых окон",
+    pinnedBorderEnabled: "Показывать рамку вокруг закреплённых окон",
+    pinnedBorderEnabled_desc: "Подсвечивать плавающие окна, закреплённые поверх остальных",
+    pinnedBorderColor: "Цвет рамки",
+    pinnedBorderColor_desc: "Цвет обводки вокруг закреплённых плавающих окон",
+    pinnedBorderWidth: "Толщина рамки (px)",
+    pinnedBorderWidth_desc: "Толщина линии обводки при 100% масштабе (автоматически масштабируется под DPI)",
+    pinnedBorderOpacity: "Непрозрачность рамки (%)",
+    pinnedBorderOpacity_desc: "От 0% (скрыта) до 100% (полностью непрозрачная)",
+
     groupOsdDesign: "Дизайн плашек уведомлений (OSD)",
     osdPreview: "Предпросмотр",
     osdPreview_desc: "Нажмите на плашку, чтобы показать её на экране",
@@ -513,6 +523,16 @@ const I18N = {
     col_pocketBorderWidth_desc: "Width of highlight border around pocketed windows (px)",
     col_snapPreview: "Edge Snapping Highlight (Aero Snap)",
     col_snapPreview_desc: "Preview overlay color when dragging a window to a screen edge or corner",
+
+    groupPinnedBorder: "Pinned Window Border",
+    pinnedBorderEnabled: "Show border around pinned windows",
+    pinnedBorderEnabled_desc: "Highlight floating windows pinned Always on Top",
+    pinnedBorderColor: "Border Color",
+    pinnedBorderColor_desc: "Outline color around pinned floating windows",
+    pinnedBorderWidth: "Border Thickness (px)",
+    pinnedBorderWidth_desc: "Outline width at 100% scale (scales automatically with DPI)",
+    pinnedBorderOpacity: "Border Opacity (%)",
+    pinnedBorderOpacity_desc: "From 0% (hidden) to 100% (fully opaque)",
 
     groupOsdDesign: "Workspace Switch Notification Design (OSD)",
     osdPreview: "Preview",

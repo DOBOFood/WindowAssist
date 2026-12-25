@@ -71,8 +71,9 @@ function createElement(id) {
     className: "",
     attributes: {},
     classList: createClassList(),
+    children: [],
     addEventListener() {},
-    appendChild() {},
+    appendChild(child) { this.children.push(child); return child; },
     setAttribute(name, value) { this.attributes[name] = String(value); },
     getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; },
     querySelectorAll() { return []; },
@@ -83,7 +84,7 @@ function createElement(id) {
   let text = "";
   Object.defineProperty(el, "innerHTML", {
     get() { return html; },
-    set(value) { html = String(value); }
+    set(value) { html = String(value); if (html === "") el.children = []; }
   });
   Object.defineProperty(el, "textContent", {
     get() { return text; },
@@ -906,6 +907,115 @@ test("settings.html exposes the new Peeker and radial controls", () => {
     if (missing && fieldPath === "appearance.radialMenu.fillOpacity") continue;
     assert.ok(!missing, `defaults.js missing resetField path: ${fieldPath}`);
   }
+});
+
+test("LOAD_CONFIG repairs non-array hotkey binds without aborting render or emitting language SET_SETTING", () => {
+  resetApp();
+  const cfg = makeConfig({
+    language: "en",
+    hotkeys: {
+      activeProfile: "pop",
+      primaryModifiers: { default: "LAlt", pop: "NumLock" },
+      profiles: {
+        pop: {
+          move_window_prefix: {},
+          window_pin: ["NumLock + E"]
+        }
+      }
+    },
+    rules: {
+      ignoreProcesses: {},
+      groupedProcesses: {},
+      appAssignments: {}
+    }
+  });
+  api("handleAhkMessage")({ action: "LOAD_CONFIG", config: cfg });
+
+  const langMsgs = sent.filter(m => m.action === "SET_SETTING" && m.key === "language");
+  assert.strictEqual(langMsgs.length, 0, "LOAD_CONFIG must not write language back to disk");
+  const hotkeysEl = fakeDocument.getElementById("hotkeys-list-container");
+  const pmEl = fakeDocument.getElementById("primary-modifier-controls");
+  const profileEl = fakeDocument.getElementById("profile-select");
+  assert.ok(hotkeysEl.innerHTML.includes("move_window_prefix"), "hotkeys list must render after repairing {}");
+  assert.ok(pmEl.innerHTML.includes("NumLock"), "primary modifier bar must show NumLock");
+  const normalized = api("currentConfig");
+  assert.ok(Array.isArray(normalized.hotkeys.profiles.pop.move_window_prefix), "move_window_prefix must be normalized to array");
+  assert.strictEqual(normalized.hotkeys.profiles.pop.move_window_prefix.length, 0);
+  assert.ok(Array.isArray(normalized.rules.ignoreProcesses), "ignoreProcesses must be normalized to array");
+  assert.ok(Array.isArray(normalized.rules.groupedProcesses), "groupedProcesses must be normalized to array");
+  assert.ok(Array.isArray(normalized.rules.appAssignments), "appAssignments must be normalized to array");
+  assert.ok(profileEl.children.length >= 2, "profile select must be populated");
+
+  api("filterHotkeys")("move");
+  assert.ok(hotkeysEl.innerHTML.includes("move_window_prefix"));
+  api("filterHotkeys")("");
+  normalized.hotkeys.profiles.pop.move_window_prefix = {};
+  api("removeKeybind")("move_window_prefix", 0);
+});
+
+test("valuesEqualNormalized treats boolean true/false equal to 1/0 for reset buttons", () => {
+  const eq = api("valuesEqualNormalized");
+  assert.strictEqual(eq(true, 1), true);
+  assert.strictEqual(eq(false, 0), true);
+  assert.strictEqual(eq(1, true), true);
+  assert.strictEqual(eq(0, false), true);
+  assert.strictEqual(eq(false, 1), false);
+  assert.strictEqual(eq(true, 0), false);
+  assert.strictEqual(eq("#0078D7", "#0078D7"), true);
+  assert.strictEqual(eq("#FF0000", "#0078D7"), false);
+});
+
+test("DOMContentLoaded sends SETTINGS_READY even if cached config contains {} binds", () => {
+  const badCfg = makeConfig({
+    configVersion: REAL_DEFAULT_CONFIG.configVersion,
+    hotkeys: {
+      activeProfile: "pop",
+      primaryModifiers: { default: "LAlt", pop: "NumLock" },
+      profiles: { pop: { move_window_prefix: {} } }
+    }
+  });
+  const localSent = [];
+  const localEls = new Map();
+  function mkLocalEl(id) {
+    return {
+      id, value: "", checked: false, innerHTML: "", textContent: "", title: "", placeholder: "",
+      disabled: false, children: [], style: { setProperty() {}, colorScheme: "" },
+      classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+      setAttribute() {}, getAttribute() { return null; },
+      appendChild(c) { this.children.push(c); return c; },
+      addEventListener() {}, querySelectorAll() { return []; }, contains() { return false; }
+    };
+  }
+  const domListeners = {};
+  const localDoc = {
+    documentElement: mkLocalEl("html"),
+    getElementById(id) { if (!localEls.has(id)) localEls.set(id, mkLocalEl(id)); return localEls.get(id); },
+    querySelectorAll() { return []; },
+    createElement(tag) { return mkLocalEl(tag); },
+    addEventListener(name, fn) { domListeners[name] = fn; }
+  };
+  const localSandbox = {
+    console,
+    document: localDoc,
+    window: {
+      matchMedia: () => ({ matches: false }),
+      addEventListener() {},
+      ahk: { send(m) { localSent.push(m); } }
+    },
+    localStorage: { getItem: () => JSON.stringify(badCfg), setItem() {} },
+    setTimeout() { return 0; }, clearTimeout() {}, alert() {}, confirm: () => true, prompt: () => null,
+    navigator: { userAgent: "" }
+  };
+  localSandbox.window.document = localDoc;
+  localSandbox.globalThis = localSandbox;
+  vm.createContext(localSandbox);
+  for (const src of [defaultsSource, i18nSource, languagesSource, settingsSource]) {
+    vm.runInContext(src, localSandbox);
+  }
+  assert.ok(typeof domListeners.DOMContentLoaded === "function");
+  domListeners.DOMContentLoaded();
+  assert.ok(localSent.some(m => m.action === "SETTINGS_READY"), "SETTINGS_READY must be sent");
+  assert.ok(localEls.get("hotkeys-list-container").innerHTML.includes("move_window_prefix"), "hotkeys must render from repaired cache");
 });
 
 resetApp();

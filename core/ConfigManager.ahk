@@ -170,6 +170,12 @@ class ConfigManager {
                     "textColor", "#FFFFFF",
                     "borderColor", "#3D3D3D",
                     "accentColor", "#0078D7"
+                ),
+                "pinnedBorder", Map(
+                    "enabled", true,
+                    "color", "#0078D7",
+                    "width", 2,
+                    "opacity", 90
                 )
             ),
             "workspaces", Map(
@@ -190,23 +196,29 @@ class ConfigManager {
             try {
                 raw := FileRead(this.configPath, "UTF-8")
                 loaded := JSON.Load(raw)
-                if (loaded is Map) {
+                if (loaded is Map && loaded.Count > 0) {
                     loaded := this._NormalizeParsedJSON(loaded)
+                    this._RepairArrayFields(loaded)
                     if (!loaded.Has("hotkeys") || !(loaded["hotkeys"] is Map) || !loaded["hotkeys"].Has("profiles")) {
                         loaded["hotkeys"] := defaultConfig["hotkeys"]
                     }
                     this._NormalizeActiveProfile(loaded)
                     migrated := this.Migrate(loaded)
                     this.configData := this._MergeMaps(defaultConfig, loaded)
+                    this._RepairArrayFields(this.configData)
                     this._NormalizeActiveProfile(this.configData)
                     ; Rewrite the file once so the migrated layout is what the user
                     ; (and future migrations) actually see.
                     if (migrated)
                         this.Save()
                 } else {
+                    if (Trim(raw) != "" && IsSet(ErrorLogger))
+                        ErrorLogger.Record("ConfigManager.Load: empty or invalid JSON in " this.configPath)
                     this.configData := defaultConfig
                 }
-            } catch {
+            } catch as err {
+                if (IsSet(ErrorLogger))
+                    ErrorLogger.Record("ConfigManager.Load failed: " err.Message)
                 this.configData := defaultConfig
             }
         } else {
@@ -560,21 +572,22 @@ class ConfigManager {
         return true
     }
 
-    static Save(newConfigMap := "") {
+    static Save(newConfigMap := "", changedKey := "") {
         if (newConfigMap is Map)
             this.configData := newConfigMap
 
         try {
             this.configData := this._NormalizeParsedJSON(this.configData)
+            this._RepairArrayFields(this.configData)
             jsonStr := JSON.Dump(this.configData, "  ")
             ; Write next to the target first: a crash must not leave the user
             ; with a half-written config, especially during schema migrations.
             tempPath := this.configPath ".tmp"
             if FileExist(tempPath)
                 FileDelete(tempPath)
-            FileAppend(jsonStr, tempPath, "UTF-8")
+            FileAppend(jsonStr, tempPath, "UTF-8-RAW")
             FileMove(tempPath, this.configPath, true)
-            this.ApplyToRuntime()
+            this.ApplyToRuntime(changedKey)
             return true
         } catch {
             return false
@@ -585,7 +598,7 @@ class ConfigManager {
         try {
             if FileExist(path)
                 FileDelete(path)
-            FileAppend(JSON.Dump(this.configData, "  "), path, "UTF-8")
+            FileAppend(JSON.Dump(this.configData, "  "), path, "UTF-8-RAW")
             return true
         } catch {
             return false
@@ -601,12 +614,14 @@ class ConfigManager {
             throw ValueError("Config must be a JSON object")
 
         data := this._NormalizeParsedJSON(data)
+        this._RepairArrayFields(data)
         this.Migrate(data)
 
         defaultCfg := this.GetDefaultConfig()
         if (!data.Has("hotkeys") || !(data["hotkeys"] is Map))
             data["hotkeys"] := defaultCfg["hotkeys"]
         merged := this._MergeMaps(defaultCfg, data)
+        this._RepairArrayFields(merged)
         this._NormalizeActiveProfile(merged)
         return merged
     }
@@ -638,10 +653,10 @@ class ConfigManager {
                 curr := curr[k]
             }
         }
-        this.Save()
+        this.Save("", keyPath)
     }
 
-    static ApplyToRuntime() {
+    static ApplyToRuntime(changedKey := "") {
         global Rules, maxWorkspacesPerMon, triggerHeightMaximized, triggerHeightFloating, titleBarVisibleHeight, titleBarInfo
 
         if this.configData.Has("workspaces") && this.configData["workspaces"].Has("maxWorkspacesPerMonitor") {
@@ -717,6 +732,8 @@ class ConfigManager {
 
         if (!PocketManager.IsEnabled())
             PocketManager.DisableRuntime()
+        if (IsSet(PinnedBorderManager))
+            PinnedBorderManager.ApplyConfig(changedKey)
     }
 
     static ApplyTaskbarVisibility(hideTaskList) {
@@ -767,6 +784,37 @@ class ConfigManager {
         for k, v in node
             normalizedMap[k] := this._NormalizeParsedJSON(v)
         return normalizedMap
+    }
+
+    static _RepairArrayFields(config) {
+        if !(config is Map)
+            return
+        ; Earlier JSON.Load builds persisted empty JSON arrays as {} because
+        ; IE's htmlfile lacks Function.prototype.name. Repair known array keys
+        ; in memory so legacy configs recover without silently overwriting disk.
+        if (config.Has("hotkeys") && (config["hotkeys"] is Map)
+            && config["hotkeys"].Has("profiles") && (config["hotkeys"]["profiles"] is Map)) {
+            for _, pMap in config["hotkeys"]["profiles"] {
+                if !(pMap is Map)
+                    continue
+                for actKey, actVal in pMap {
+                    if (actVal is Map) && actVal.Count == 0
+                        pMap[actKey] := []
+                }
+            }
+        }
+        if (config.Has("rules") && (config["rules"] is Map)) {
+            r := config["rules"]
+            for rk in ["groupedProcesses", "ignoreProcesses", "appAssignments"] {
+                if (r.Has(rk) && (r[rk] is Map) && r[rk].Count == 0)
+                    r[rk] := []
+            }
+        }
+        if (config.Has("workspaces") && (config["workspaces"] is Map)) {
+            wsCfg := config["workspaces"]
+            if (wsCfg.Has("maxWorkspacesPerMonitor") && (wsCfg["maxWorkspacesPerMonitor"] is Map) && wsCfg["maxWorkspacesPerMonitor"].Count == 0)
+                wsCfg["maxWorkspacesPerMonitor"] := [8, 4, 4, 4]
+        }
     }
 
     static _MergeMaps(target, source) {

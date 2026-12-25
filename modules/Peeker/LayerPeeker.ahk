@@ -1320,7 +1320,7 @@ class LayerPeeker {
             if !hwnd || !WinExist("ahk_id " hwnd)
                 return false
 
-            if PocketManager.IsInPocket(hwnd) || PocketManager.IsBorderHwnd(hwnd)
+            if PocketManager.IsInPocket(hwnd) || PocketManager.IsBorderHwnd(hwnd) || PinnedBorderManager.IsBorderHwnd(hwnd)
                 return true
 
             if this.IsPinnedWindow(hwnd)
@@ -1347,7 +1347,7 @@ class LayerPeeker {
             if !hwnd || !WinExist("ahk_id " hwnd)
                 return false
 
-            if PocketManager.IsInPocket(hwnd) || PocketManager.IsBorderHwnd(hwnd)
+            if PocketManager.IsInPocket(hwnd) || PocketManager.IsBorderHwnd(hwnd) || PinnedBorderManager.IsBorderHwnd(hwnd)
                 return true
 
             if (WinGetExStyle("ahk_id " hwnd) & 0x8) ; WS_EX_TOPMOST

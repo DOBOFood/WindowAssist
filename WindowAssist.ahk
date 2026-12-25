@@ -19,7 +19,7 @@ A_MaxHotkeysPerInterval := 999999
 
 ; Directives for Ahk2Exe Compiler
 ;@Ahk2Exe-SetName WindowAssist
-;@Ahk2Exe-SetVersion 1.2.1.0
+;@Ahk2Exe-SetVersion 1.2.2.0
 ;@Ahk2Exe-SetMainIcon assets\app.ico
 ;@Ahk2Exe-UpdateManifest 1
 
@@ -58,6 +58,7 @@ ListLines(false)
 #Include modules/Workspaces/RadialMenu.ahk
 #Include modules/Workspaces/WindowMover.ahk
 #Include modules/Workspaces/PocketManager.ahk
+#Include modules/Workspaces/PinnedBorderManager.ahk
 #Include modules/TitleBar/TitleBarEngine.ahk
 #Include modules/Overview/OverviewController.ahk
 #Include modules/AltTab/CrossWorkspaceAltTab.ahk

@@ -426,6 +426,7 @@ UnregisterWindow(hwnd) {
     CrossWorkspaceAltTab.RemoveWindow(hwnd)
     WorkspaceOrder.RemoveHwnd(hwnd)
     
+    PinnedBorderManager.RemoveBorder(hwnd)
     RemoveWindowProps(hwnd)
     if wsWindows.Has(hwnd)
         wsWindows.Delete(hwnd)
@@ -588,8 +589,10 @@ OnWindowMoveSizeEnd(hwnd) {
     }
 
     SaveWindowProps(rootHwnd, info)
-    if (info.ws != 0 && !PocketManager.IsInPocket(rootHwnd))
+    if (info.ws != 0 && !PocketManager.IsInPocket(rootHwnd)) {
         AlignWindowToDesktopState(rootHwnd)
+        PinnedBorderManager.SyncWindow(rootHwnd)
+    }
     SetTimer(SaveState, -300)
 
     if titleBarInfo.Has(rootHwnd)
@@ -845,6 +848,7 @@ HandleWindowActivation(rootHwnd, isCreated := false, originalHwnd := 0) {
             ForceActivateWindow(fg)
         if (PocketManager.GetVisiblePocketWindow())
             PocketManager.ApplyLayerHierarchy()
+        PinnedBorderManager.SyncZOrder()
         return
     }
 
@@ -861,6 +865,7 @@ HandleWindowActivation(rootHwnd, isCreated := false, originalHwnd := 0) {
 
     if (PocketManager.GetVisiblePocketWindow())
         PocketManager.ApplyLayerHierarchy()
+    PinnedBorderManager.SyncZOrder()
 }
 
 GetOffscreenCoords(hwnd, mon) {
@@ -924,6 +929,7 @@ SetWindowVisibility(hwnd, isVisible, captureGeom := true) {
             return
 
         if (!isVisible) {
+            PinnedBorderManager.RemoveBorder(hwnd)
             if (!IsGameOrExclusiveWindow(hwnd))
                 WinSetAlwaysOnTop(false, "ahk_id " hwnd)
 
@@ -1138,6 +1144,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
         if (!suppressOsd)
             ShowOSD(targetWs)
         PocketManager.ApplyLayerHierarchy()
+        PinnedBorderManager.SyncAll()
         isSwitchingWorkspace := false
         if (!carriedHwnd && (closeOverview || !OverviewController.isOpen)) {
             if (preferredHwnd && WinExist("ahk_id " preferredHwnd)) {
@@ -1225,6 +1232,7 @@ SwitchWorkspace(targetMon, targetWs, preferredHwnd := 0, closeOverview := false,
     if (!suppressOsd)
         ShowOSD(targetWs)
     PocketManager.ApplyLayerHierarchy()
+    PinnedBorderManager.SyncAll()
 
     lastSwitchTime := A_TickCount
     isSwitchingWorkspace := false
@@ -1816,6 +1824,9 @@ IsManagedWindow(hwnd) {
         if !hwnd || !WinExist("ahk_id " hwnd)
             return false
 
+        if PocketManager.IsBorderHwnd(hwnd) || PinnedBorderManager.IsBorderHwnd(hwnd)
+            return false
+
         procName := StrLower(WinGetProcessName("ahk_id " hwnd))
         if Rules.ignoreProcesses.Has(procName)
             return false
@@ -1893,6 +1904,7 @@ ToggleFloatingWindows() {
 
     EnsureTaskbarTopmost()
     PocketManager.ApplyLayerHierarchy()
+    PinnedBorderManager.SyncAll()
     ShowOSD(newState ? "__PINNED__" : "__UNPINNED__")
 }
 
@@ -1914,8 +1926,10 @@ AlignWindowToDesktopState(hwnd, pushToBottom := false) {
         if (shouldPin) {
             if (!isTop)
                 WinSetAlwaysOnTop(true, "ahk_id " hwnd)
+            PinnedBorderManager.SyncWindow(hwnd)
             return false
         } else {
+            PinnedBorderManager.RemoveBorder(hwnd)
             if (isTop)
                 WinSetAlwaysOnTop(false, "ahk_id " hwnd)
             isActive := WinActive("ahk_id " hwnd)
@@ -1937,8 +1951,8 @@ IsEligibleFloatingWindow(hwnd) {
         if (wsWindows.Has(hwnd) && wsWindows[hwnd].isOffscreen)
             return false
 
-        ; Pocket scratchpad windows are excluded from desktop floating pin state
-        if PocketManager.IsInPocket(hwnd) || PocketManager.IsBorderHwnd(hwnd)
+        ; Pocket scratchpad windows and overlay borders are excluded from desktop floating pin state
+        if PocketManager.IsInPocket(hwnd) || PocketManager.IsBorderHwnd(hwnd) || PinnedBorderManager.IsBorderHwnd(hwnd)
             return false
 
         if IsGameOrExclusiveWindow(hwnd) || IsExcludedFromPinning(hwnd)

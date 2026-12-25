@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 
 class App {
-    static Version := "1.2.1"
+    static Version := "1.2.2"
 
     ; Registry values temporarily changed while the app runs. Originals are backed
     ; up on the first start so a clean exit can put them back.
@@ -38,6 +38,7 @@ class App {
         hasHooksInitialized := true
         
         CrossWorkspaceAltTab.Init()
+        PinnedBorderManager.SyncAll()
 
         OnExit(ObjBindMethod(this, "CleanExit"))
     }
@@ -50,6 +51,7 @@ class App {
         OverviewController.Shutdown()
         RadialMenu.Shutdown()
         WheelSwitcher.Shutdown()
+        PinnedBorderManager.Shutdown()
         try LayerPeeker.Reset()
         CaptureEngine.Shutdown()
         OsdRenderer.Shutdown()

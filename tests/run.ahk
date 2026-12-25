@@ -30,6 +30,7 @@ OnTestError(err, mode) {
 #Include ..\modules\Workspaces\WindowMover.ahk
 #Include ..\modules\Workspaces\WorkspaceManager.ahk
 #Include ..\modules\Workspaces\PocketManager.ahk
+#Include ..\modules\Workspaces\PinnedBorderManager.ahk
 #Include ..\modules\AltTab\CrossWorkspaceAltTab.ahk
 #Include ..\modules\Workspaces\WheelSwitcher.ahk
 #Include ..\modules\Workspaces\RadialMenu.ahk
@@ -1420,6 +1421,142 @@ AssertTrue("OverviewController handles WINDOW_DRAG_DROP", InStr(ovCode, "WINDOW_
 AssertTrue("OverviewController emits DRAG_SYNC", InStr(ovCode, "DRAG_SYNC") > 0)
 AssertTrue("OverviewController emits DRAG_DROP", InStr(ovCode, "DRAG_DROP") > 0)
 AssertTrue("OverviewController emits DRAG_CLEAR", InStr(ovCode, "DRAG_CLEAR") > 0)
+
+; ------------------------------------------------------- Pinned window border
+
+; Defaults and backward-compatible merge when config lacks appearance.pinnedBorder
+defCfgPb := ConfigManager.GetDefaultConfig()
+AssertTrue("default config has appearance.pinnedBorder", defCfgPb.Has("appearance") && defCfgPb["appearance"].Has("pinnedBorder"))
+pbDef := defCfgPb["appearance"]["pinnedBorder"]
+AssertEq("pinnedBorder default enabled", pbDef["enabled"] ? 1 : 0, 1)
+AssertEq("pinnedBorder default color", pbDef["color"], "#0078D7")
+AssertEq("pinnedBorder default width", pbDef["width"], 2)
+AssertEq("pinnedBorder default opacity", pbDef["opacity"], 90)
+
+legacyNoPb := Map("configVersion", 5, "appearance", Map("settingsTheme", "dark"))
+mergedNoPb := ConfigManager._MergeMaps(defCfgPb, legacyNoPb)
+pbLegacy := PinnedBorderManager.ResolveStyle(mergedNoPb)
+AssertTrue("legacy config without pinnedBorder defaults enabled", pbLegacy.enabled)
+AssertEq("legacy config without pinnedBorder default color", pbLegacy.color, "#0078D7")
+AssertEq("legacy config without pinnedBorder default width", pbLegacy.width, 2)
+AssertEq("legacy config without pinnedBorder default opacity", pbLegacy.opacity, 90)
+
+; Clamping, hex normalization, alpha calculation, and invalid inputs
+pbCustom := PinnedBorderManager.ResolveStyle(Map("appearance", Map("pinnedBorder", Map(
+    "enabled", 0,
+    "color", "ff00aa",
+    "width", 99,
+    "opacity", -10
+))))
+AssertTrue("pinnedBorder respects enabled=0", !pbCustom.enabled)
+AssertEq("pinnedBorder normalizes bare hex", pbCustom.color, "#FF00AA")
+AssertEq("pinnedBorder strips hash for colorHex", pbCustom.colorHex, "FF00AA")
+AssertEq("pinnedBorder clamps width high", pbCustom.width, 15)
+AssertEq("pinnedBorder clamps opacity low", pbCustom.opacity, 0)
+AssertEq("pinnedBorder alpha at opacity 0", pbCustom.alpha, 0)
+
+pbLow := PinnedBorderManager.ResolveStyle(Map("appearance", Map("pinnedBorder", Map(
+    "enabled", 1,
+    "color", "not-a-color",
+    "width", 0,
+    "opacity", 150
+))))
+AssertEq("pinnedBorder invalid hex falls back", pbLow.color, "#0078D7")
+AssertEq("pinnedBorder clamps width low", pbLow.width, 1)
+AssertEq("pinnedBorder clamps opacity high", pbLow.opacity, 100)
+AssertEq("pinnedBorder alpha at opacity 100", pbLow.alpha, 255)
+
+; DPI scaling and tiny-window safe width clamping
+AssertEq("pinnedBorder scaled width at 96 DPI", PinnedBorderManager.ComputeScaledWidth(2, 96), 2)
+AssertEq("pinnedBorder scaled width at 144 DPI", PinnedBorderManager.ComputeScaledWidth(2, 144), 3)
+AssertEq("pinnedBorder scaled width at 192 DPI", PinnedBorderManager.ComputeScaledWidth(3, 192), 6)
+AssertEq("pinnedBorder effective width clamps to tiny window", PinnedBorderManager.ComputeEffectiveWidth(15, 192, 10, 8), 4)
+AssertEq("pinnedBorder effective width zero on empty rect", PinnedBorderManager.ComputeEffectiveWidth(2, 96, 0, 100), 0)
+
+; Visibility gating matrix
+pbOnStyle := PinnedBorderManager.ResolveStyle(Map("appearance", Map("pinnedBorder", Map("enabled", true, "opacity", 90))))
+pbOffStyle := PinnedBorderManager.ResolveStyle(Map("appearance", Map("pinnedBorder", Map("enabled", false, "opacity", 90))))
+pbZeroStyle := PinnedBorderManager.ResolveStyle(Map("appearance", Map("pinnedBorder", Map("enabled", true, "opacity", 0))))
+AssertTrue("ShouldShowBorder true when all guards pass", PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, false, true, true, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when disabled", !PinnedBorderManager.ShouldShowBorderForState(pbOffStyle, false, true, false, true, true, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when opacity is 0", !PinnedBorderManager.ShouldShowBorderForState(pbZeroStyle, false, true, false, true, true, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when Overview open", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, true, true, false, true, true, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when offscreen", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, true, true, true, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when desktop unpinned", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, false, false, true, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when not on active ws", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, false, true, false, true, true, false, false, true))
+AssertTrue("ShouldShowBorder false when minimized", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, false, true, true, true, true, true, false, true))
+AssertTrue("ShouldShowBorder false when cloaked", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, false, true, true, true, true, false, true, true))
+AssertTrue("ShouldShowBorder false when not topmost", !PinnedBorderManager.ShouldShowBorderForState(pbOnStyle, false, true, false, true, true, true, false, false, false, true))
+
+; SetWindowPos flags helper
+AssertEq("SWP flags move only", PinnedBorderManager.ComputeSetWindowPosFlags(true, false, false, false), 0x0015)
+AssertEq("SWP flags size only", PinnedBorderManager.ComputeSetWindowPosFlags(false, true, false, false), 0x0016)
+AssertEq("SWP flags z+show only", PinnedBorderManager.ComputeSetWindowPosFlags(false, false, true, true), 0x0053)
+AssertEq("SWP flags move+size+z", PinnedBorderManager.ComputeSetWindowPosFlags(true, true, true, false), 0x0010)
+
+; Settings UI exposure and i18n keys
+for id in ["app_pinnedBorder_enabled", "col_pinnedBorder_color", "text_pinnedBorder_color", "app_pinnedBorder_width", "app_pinnedBorder_opacity"] {
+    AssertTrue("settings.html exposes " id, InStr(settingsHtmlText, 'id="' id '"') > 0)
+}
+for key in ["groupPinnedBorder", "pinnedBorderEnabled", "pinnedBorderEnabled_desc",
+            "pinnedBorderColor", "pinnedBorderColor_desc",
+            "pinnedBorderWidth", "pinnedBorderWidth_desc",
+            "pinnedBorderOpacity", "pinnedBorderOpacity_desc"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
+
+; Integration source wiring checks
+pbCode := FileRead(A_ScriptDir "\..\modules\Workspaces\PinnedBorderManager.ahk", "UTF-8")
+AssertTrue("PinnedBorderManager uses DWMWA_EXTENDED_FRAME_BOUNDS", InStr(pbCode, "DwmGetWindowAttribute") > 0 && InStr(pbCode, "GetWindowRect") > 0)
+AssertTrue("PinnedBorderManager overlay styles include click-through+layered+noactivate+toolwindow",
+    InStr(pbCode, "+ToolWindow") > 0 && InStr(pbCode, "+E0x80000") > 0 && InStr(pbCode, "+E0x20") > 0 && InStr(pbCode, "+E0x08000000") > 0)
+AssertTrue("WorkspaceManager excludes PinnedBorderManager.IsBorderHwnd", InStr(wsMgrCode, "PinnedBorderManager.IsBorderHwnd") > 0)
+AssertTrue("PocketManager excludes PinnedBorderManager.IsBorderHwnd", InStr(pocketCode, "PinnedBorderManager.IsBorderHwnd") > 0)
+AssertTrue("LayerPeeker excludes PinnedBorderManager.IsBorderHwnd", InStr(peekerCode, "PinnedBorderManager.IsBorderHwnd") > 0)
+AssertTrue("OverviewController notifies PinnedBorderManager", InStr(ovCode, "PinnedBorderManager.OnOverviewChanged") > 0)
+AssertTrue("App.CleanExit shuts down PinnedBorderManager", InStr(FileRead(A_ScriptDir "\..\core\App.ahk", "UTF-8"), "PinnedBorderManager.Shutdown()") > 0)
+AssertTrue("PinnedBorderManager uses GetWindowLongPtr instead of WinGetExStyle in Z-order walk", InStr(pbCode, "GetWindowLongPtr") > 0 && !InStr(pbCode, "WinGetExStyle"))
+AssertTrue("WindowMover ResizeWindowWithMouse updates PinnedBorderManager", CountText(FileRead(A_ScriptDir "\..\modules\Workspaces\WindowMover.ahk", "UTF-8"), "PinnedBorderManager.UpdateBorder(winId)") >= 2)
+AssertTrue("WorkspaceManager SwitchWorkspace early return syncs PinnedBorderManager", InStr(wsMgrCode, "PocketManager.ApplyLayerHierarchy()`n        PinnedBorderManager.SyncAll()") > 0 || InStr(wsMgrCode, "PocketManager.ApplyLayerHierarchy()`r`n        PinnedBorderManager.SyncAll()") > 0)
+
+; ApplyConfig clears _previewStyle only for appearance / pinnedBorder changes
+PinnedBorderManager._previewStyle := { enabled: true, color: "#112233", colorHex: "112233", width: 4, opacity: 50, alpha: 128 }
+PinnedBorderManager.ApplyConfig("general.osd.fontSize")
+AssertTrue("ApplyConfig keeps preview on unrelated setting", IsObject(PinnedBorderManager._previewStyle))
+PinnedBorderManager.ApplyConfig("appearance.osd.borderColor")
+AssertTrue("ApplyConfig keeps preview on unrelated appearance subkey", IsObject(PinnedBorderManager._previewStyle))
+PinnedBorderManager.ApplyConfig("appearance.pinnedBorder.color")
+AssertTrue("ApplyConfig clears preview on pinnedBorder change", !IsObject(PinnedBorderManager._previewStyle))
+PinnedBorderManager._previewStyle := { enabled: true, color: "#112233", colorHex: "112233", width: 4, opacity: 50, alpha: 128 }
+PinnedBorderManager.ApplyConfig("appearance")
+AssertTrue("ApplyConfig clears preview on appearance root replace", !IsObject(PinnedBorderManager._previewStyle))
+
+; ------------------------------------------------------- JSON round-trip & config repair
+
+jsonSample := Chr(0xFEFF) '{"emptyArr":[],"numArr":[1,2],"emptyObj":{},"nestedEmpty":{"arr":[]}}'
+jsonParsed := JSON.Load(jsonSample)
+AssertTrue("JSON.Load handles UTF-8 BOM and empty array", jsonParsed.Has("emptyArr") && (jsonParsed["emptyArr"] is Array) && jsonParsed["emptyArr"].Length == 0)
+AssertTrue("JSON.Load keeps non-empty array", jsonParsed.Has("numArr") && (jsonParsed["numArr"] is Array) && jsonParsed["numArr"].Length == 2)
+AssertTrue("JSON.Load keeps empty object as Map", jsonParsed.Has("emptyObj") && (jsonParsed["emptyObj"] is Map) && jsonParsed["emptyObj"].Count == 0)
+AssertTrue("JSON.Load keeps nested empty array", (jsonParsed["nestedEmpty"]["arr"] is Array) && jsonParsed["nestedEmpty"]["arr"].Length == 0)
+AssertEq("JSON.Dump preserves empty array and object", JSON.Dump(Map("a", [], "b", Map())), '{"a": [], "b": {}}')
+
+jsonCtrlMap := Map('key"quote' "`n", "val" Chr(0x01) Chr(0x1F) "`t`b`f\`"")
+jsonCtrlDump := JSON.Dump(jsonCtrlMap)
+AssertTrue("JSON.Dump escapes map keys and control chars", InStr(jsonCtrlDump, '\u0001') > 0 && InStr(jsonCtrlDump, '\u001f') > 0 && InStr(jsonCtrlDump, '\"quote\n') > 0)
+jsonCtrlLoaded := JSON.Load(jsonCtrlDump)
+AssertEq("JSON round-trip preserves escaped key and control chars", jsonCtrlLoaded['key"quote' "`n"], "val" Chr(0x01) Chr(0x1F) "`t`b`f\`"")
+
+legacyEmptyMapCfg := Map(
+    "hotkeys", Map("activeProfile", "pop", "profiles", Map("pop", Map("move_window_prefix", Map(), "window_pin", ["NumLock + E"]))),
+    "rules", Map("groupedProcesses", Map(), "ignoreProcesses", Map(), "appAssignments", Map()),
+    "workspaces", Map("maxWorkspacesPerMonitor", Map())
+)
+ConfigManager._RepairArrayFields(legacyEmptyMapCfg)
+AssertTrue("RepairArrayFields converts empty hotkey map to array", legacyEmptyMapCfg["hotkeys"]["profiles"]["pop"]["move_window_prefix"] is Array)
+AssertTrue("RepairArrayFields keeps populated hotkey array", legacyEmptyMapCfg["hotkeys"]["profiles"]["pop"]["window_pin"].Length == 1)
+AssertTrue("RepairArrayFields converts empty rules lists to arrays", (legacyEmptyMapCfg["rules"]["groupedProcesses"] is Array) && (legacyEmptyMapCfg["rules"]["ignoreProcesses"] is Array) && (legacyEmptyMapCfg["rules"]["appAssignments"] is Array))
+AssertTrue("RepairArrayFields restores empty maxWorkspacesPerMonitor", (legacyEmptyMapCfg["workspaces"]["maxWorkspacesPerMonitor"] is Array) && legacyEmptyMapCfg["workspaces"]["maxWorkspacesPerMonitor"].Length == 4)
 
 ; ------------------------------------------------------- AHK v1 leftovers
 

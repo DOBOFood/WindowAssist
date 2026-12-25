@@ -280,12 +280,13 @@ class OverviewController {
         Hotkey("Escape", (*) => OverviewController.Close(), "On")
         HotIfWinActive()
 
-        ; Hide physical pocket borders so they do not show above or interfere with Overview
+        ; Hide physical pocket and pinned borders so they do not show above or interfere with Overview
         for h in PocketManager.pocketWindows {
             if PocketManager.borderGuis.Has(h) {
                 try PocketManager.borderGuis[h].Hide()
             }
         }
+        PinnedBorderManager.OnOverviewChanged(true)
 
         this.PushStateToWeb(safeMon)
         this._ScheduleWarmOtherMonitors()
@@ -505,6 +506,7 @@ class OverviewController {
         for h in PocketManager.pocketWindows {
             PocketManager.UpdateBorder(h)
         }
+        PinnedBorderManager.OnOverviewChanged(false)
     }
 
     static Shutdown() {

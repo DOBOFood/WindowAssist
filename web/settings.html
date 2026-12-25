@@ -893,6 +893,72 @@
             </div>
           </div>
 
+          <!-- Pinned Window Border -->
+          <div class="settings-group">
+            <div class="group-title" data-i18n="groupPinnedBorder">Рамка закреплённых окон</div>
+            <div class="group-cards">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-title" data-i18n="pinnedBorderEnabled">Показывать рамку вокруг закреплённых окон</div>
+                  <div class="setting-desc" data-i18n="pinnedBorderEnabled_desc">Подсвечивать плавающие окна, закреплённые поверх остальных</div>
+                </div>
+                <div class="setting-control-group">
+                  <label class="switch">
+                    <input type="checkbox" id="app_pinnedBorder_enabled" onchange="onPinnedBorderEnabledChange(this.checked)">
+                    <span class="slider"></span>
+                  </label>
+                  <button class="btn-reset" onclick="resetField('appearance.pinnedBorder.enabled')" title="Сбросить" data-i18n-title="resetFieldTooltip">
+                    <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="setting-row" id="row_pinnedBorder_color">
+                <div class="setting-info">
+                  <div class="setting-title" data-i18n="pinnedBorderColor">Цвет рамки закреплённых окон</div>
+                  <div class="setting-desc" data-i18n="pinnedBorderColor_desc">Цвет обводки вокруг закреплённых плавающих окон</div>
+                </div>
+                <div class="setting-control-group">
+                  <div class="color-control">
+                    <div class="color-preview-box" id="box_pinnedBorder_color">
+                      <input type="color" id="col_pinnedBorder_color" oninput="onPinnedBorderColorLive(this.value)" onchange="onColorInput('appearance.pinnedBorder.color', this.value)">
+                    </div>
+                    <input type="text" id="text_pinnedBorder_color" class="color-hex-text" maxlength="7" onchange="onHexTextInput('appearance.pinnedBorder.color', this.value)">
+                  </div>
+                  <button class="btn-reset" onclick="resetField('appearance.pinnedBorder.color')" title="Сбросить" data-i18n-title="resetFieldTooltip">
+                    <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="setting-row" id="row_pinnedBorder_width">
+                <div class="setting-info">
+                  <div class="setting-title" data-i18n="pinnedBorderWidth">Толщина рамки закреплённых окон (px)</div>
+                  <div class="setting-desc" data-i18n="pinnedBorderWidth_desc">Толщина линии обводки при 100% масштабе (автоматически масштабируется под DPI)</div>
+                </div>
+                <div class="setting-control-group">
+                  <input type="number" id="app_pinnedBorder_width" class="input-number" min="1" max="15" step="1" oninput="onPinnedBorderNumberLive('appearance.pinnedBorder.width', this.value, 1, 15)" onchange="onClampedNumberChange('appearance.pinnedBorder.width', this.value, 1, 15, 2)">
+                  <button class="btn-reset" onclick="resetField('appearance.pinnedBorder.width')" title="Сбросить" data-i18n-title="resetFieldTooltip">
+                    <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="setting-row" id="row_pinnedBorder_opacity">
+                <div class="setting-info">
+                  <div class="setting-title" data-i18n="pinnedBorderOpacity">Непрозрачность рамки закреплённых окон (%)</div>
+                  <div class="setting-desc" data-i18n="pinnedBorderOpacity_desc">От 0% (скрыта) до 100% (полностью непрозрачная)</div>
+                </div>
+                <div class="setting-control-group">
+                  <input type="number" id="app_pinnedBorder_opacity" class="input-number" min="0" max="100" step="5" oninput="onPinnedBorderNumberLive('appearance.pinnedBorder.opacity', this.value, 0, 100)" onchange="onClampedNumberChange('appearance.pinnedBorder.opacity', this.value, 0, 100, 90)">
+                  <button class="btn-reset" onclick="resetField('appearance.pinnedBorder.opacity')" title="Сбросить" data-i18n-title="resetFieldTooltip">
+                    <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- OSD Notification Design -->
           <div class="settings-group">
             <div class="group-title" data-i18n="groupOsdDesign">Дизайн плашек уведомлений (OSD)</div>

@@ -125,6 +125,7 @@ class PocketManager {
 
         this.pocketWindows.Push(hwnd)
         this.currentIndex := this.pocketWindows.Length
+        PinnedBorderManager.RemoveBorder(hwnd)
         WorkspaceOrder.RemoveHwnd(hwnd)
 
         ; Pocket windows detach from individual workspaces (ws := 0)
@@ -383,12 +384,14 @@ class PocketManager {
         if this.borderGuis.Has(pocketHwnd) {
             g := this.borderGuis[pocketHwnd]
             if (DllCall("user32\IsWindow", "ptr", g.Hwnd, "int")) {
-                DllCall("user32\SetWindowPos", "ptr", g.Hwnd, "ptr", -1, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0013)
+                DllCall("user32\SetWindowPos", "ptr", g.Hwnd, "ptr", pocketHwnd, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0013)
+                DllCall("user32\SetWindowPos", "ptr", pocketHwnd, "ptr", g.Hwnd, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x0013)
             }
         }
 
         ; 3. Lower standard pinned windows underneath the pocket window
         this.LowerPinnedWindowsUnderPocket()
+        PinnedBorderManager.SyncZOrder()
 
         ; 4. Synchronize opacity based on focus
         this.UpdateTransparency(pocketHwnd)
@@ -419,7 +422,7 @@ class PocketManager {
             if (!hwnd || hwnd == pocketHwnd || !WinExist("ahk_id " hwnd))
                 continue
 
-            if this.IsInPocket(hwnd) || this.IsBorderHwnd(hwnd)
+            if this.IsInPocket(hwnd) || this.IsBorderHwnd(hwnd) || PinnedBorderManager.IsBorderHwnd(hwnd)
                 continue
 
             if (OverviewController.isOpen && OverviewController.IsOverviewHwnd(hwnd))

@@ -258,12 +258,16 @@ MoveWindowWithMouse(triggerMod := "") {
 
     if PocketManager.IsBorderHwnd(rawHwnd)
         rawHwnd := PocketManager.GetTargetFromBorder(rawHwnd)
+    else if PinnedBorderManager.IsBorderHwnd(rawHwnd)
+        rawHwnd := PinnedBorderManager.GetTargetFromBorder(rawHwnd)
         
     winId := DllCall("GetAncestor", "ptr", rawHwnd, "uint", 2, "ptr")
     winId := winId ? winId : rawHwnd
 
     if PocketManager.IsBorderHwnd(winId)
         winId := PocketManager.GetTargetFromBorder(winId)
+    else if PinnedBorderManager.IsBorderHwnd(winId)
+        winId := PinnedBorderManager.GetTargetFromBorder(winId)
         
     if !WinExist("ahk_id " winId) || IsGameOrExclusiveWindow(winId)
         return
@@ -355,6 +359,8 @@ MoveWindowWithMouse(triggerMod := "") {
 
                 if (isInPocketWin)
                     PocketManager.UpdateBorder(winId)
+                else if (PinnedBorderManager.borders.Has(winId))
+                    PinnedBorderManager.UpdateBorder(winId)
             }
 
             if (snapEnabled) {
@@ -452,6 +458,8 @@ MoveWindowWithMouse(triggerMod := "") {
 
         if (isInPocketWin)
             PocketManager.UpdateBorder(winId)
+        else
+            PinnedBorderManager.SyncWindow(winId)
 
         SetTimer(SaveState, -300)
     } finally {
@@ -500,12 +508,16 @@ ResizeWindowWithMouse(triggerMod := "") {
 
     if PocketManager.IsBorderHwnd(rawHwnd)
         rawHwnd := PocketManager.GetTargetFromBorder(rawHwnd)
+    else if PinnedBorderManager.IsBorderHwnd(rawHwnd)
+        rawHwnd := PinnedBorderManager.GetTargetFromBorder(rawHwnd)
         
     winId := DllCall("GetAncestor", "ptr", rawHwnd, "uint", 2, "ptr")
     winId := winId ? winId : rawHwnd
 
     if PocketManager.IsBorderHwnd(winId)
         winId := PocketManager.GetTargetFromBorder(winId)
+    else if PinnedBorderManager.IsBorderHwnd(winId)
+        winId := PinnedBorderManager.GetTargetFromBorder(winId)
         
     if !WinExist("ahk_id " winId) || IsGameOrExclusiveWindow(winId)
         return
@@ -635,6 +647,8 @@ ResizeWindowWithMouse(triggerMod := "") {
 
                     if (isInPocketWin)
                         PocketManager.UpdateBorder(winId)
+                    else if (PinnedBorderManager.borders.Has(winId))
+                        PinnedBorderManager.UpdateBorder(winId)
                 }
             }
             DllCall("Sleep", "uint", 1)
@@ -692,6 +706,8 @@ ResizeWindowWithMouse(triggerMod := "") {
 
         if (isInPocketWin)
             PocketManager.UpdateBorder(winId)
+        else
+            PinnedBorderManager.SyncWindow(winId)
 
         SetTimer(SaveState, -300)
     } finally {
@@ -739,6 +755,8 @@ SaveKeyboardGeometry(winId, wx, wy, ww, wh) {
 
     if PocketManager.IsInPocket(winId)
         PocketManager.UpdateBorder(winId)
+    else
+        PinnedBorderManager.SyncWindow(winId)
 }
 
 MoveActiveWindowBy(dx, dy) {
