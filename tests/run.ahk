@@ -1685,23 +1685,28 @@ reentRes := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 
 AssertEq("in-flight _GetOrCreateInstance returns 0", reentRes, 0)
 AssertEq("in-flight _GetOrCreateInstance does not call WebViewManager.Create", fakeCreateState.calls, 0)
 AssertTrue("in-flight _GetOrCreateInstance preserves creatingMonitors flag", OverviewController.creatingMonitors.Has(2))
-AssertTrue("_ShowMonitor queues pendingShowMon while creating", OverviewController._ShowMonitor(2))
-AssertEq("pendingShowMon set to 2", OverviewController.pendingShowMon, 2)
-AssertEq("_ShowMonitor queue does not call WebViewManager.Create", fakeCreateState.calls, 0)
-AssertTrue("_ShowForHandoff defers while creating", !OverviewController._ShowForHandoff(2))
-AssertEq("pendingHandoffMon set to 2", OverviewController.pendingHandoffMon, 2)
-AssertEq("_ShowForHandoff defer does not call WebViewManager.Create", fakeCreateState.calls, 0)
-OverviewController.creatingMonitors.Delete(2)
+; Scenarios using monitor 2 via _ShowMonitor/_ShowForHandoff require a second display (CI runners have one).
+if (MonitorGetCount() >= 2) {
+    AssertTrue("_ShowMonitor queues pendingShowMon while creating", OverviewController._ShowMonitor(2))
+    AssertEq("pendingShowMon set to 2", OverviewController.pendingShowMon, 2)
+    AssertEq("_ShowMonitor queue does not call WebViewManager.Create", fakeCreateState.calls, 0)
+    AssertTrue("_ShowForHandoff defers while creating", !OverviewController._ShowForHandoff(2))
+    AssertEq("pendingHandoffMon set to 2", OverviewController.pendingHandoffMon, 2)
+    AssertEq("_ShowForHandoff defer does not call WebViewManager.Create", fakeCreateState.calls, 0)
+    OverviewController.creatingMonitors.Delete(2)
 
-; 2) Completing _GetOrCreateInstance flushes pendingShowMon via timer and passes silent=true.
-fakeCreateState.mode := "ok"
-warmedInst := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
-AssertTrue("warmed instance succeeds", IsObject(warmedInst))
-AssertEq("OverviewController passes silent=true to WebViewManager.Create", fakeCreateState.lastSilent, 1)
-Sleep(30)
-AssertEq("pendingShowMon flushed after warm", OverviewController.pendingShowMon, 0)
-AssertTrue("flushed pendingShowMon opens Overview on mon 2", OverviewController.isOpen && OverviewController.currentMon == 2)
-OverviewController.Shutdown()
+    ; 2) Completing _GetOrCreateInstance flushes pendingShowMon via timer and passes silent=true.
+    fakeCreateState.mode := "ok"
+    warmedInst := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
+    AssertTrue("warmed instance succeeds", IsObject(warmedInst))
+    AssertEq("OverviewController passes silent=true to WebViewManager.Create", fakeCreateState.lastSilent, 1)
+    Sleep(30)
+    AssertEq("pendingShowMon flushed after warm", OverviewController.pendingShowMon, 0)
+    AssertTrue("flushed pendingShowMon opens Overview on mon 2", OverviewController.isOpen && OverviewController.currentMon == 2)
+    OverviewController.Shutdown()
+}
+if (OverviewController.creatingMonitors.Has(2))
+    OverviewController.creatingMonitors.Delete(2)
 
 ; 3) Failed creation destroys ovGui, clears creatingMonitors, and does not cache instance.
 fakeCreateState.calls := 0
@@ -1730,18 +1735,20 @@ AssertTrue("exception path calls PinnedBorderManager.OnOverviewChanged(false)", 
 AssertTrue("exception path restores PocketManager borders", fakePocketUpdates.Length == 1 && fakePocketUpdates[1] == 55555)
 
 ; 5) Failed MoveToMonitor keeps an already-visible monitor open (does not hide it or restore borders).
-fakeCreateState.mode := "ok"
-mon1Inst := OverviewController._GetOrCreateInstance(1, { x: 0, y: 0, w: 300, h: 200 }, true)
-mon1Inst.visible := true
-OverviewController.isOpen := true
-OverviewController.currentMon := 1
-fakePbStates := []
-fakePocketUpdates := []
-fakeCreateState.mode := "throw"
-AssertTrue("MoveToMonitor(2) failure returns false", !OverviewController._ShowMonitor(2))
-AssertTrue("MoveToMonitor(2) failure keeps mon 1 visible and isOpen true", OverviewController.isOpen && mon1Inst.visible)
-AssertEq("MoveToMonitor(2) failure does not restore borders while mon 1 open", fakePbStates.Length + fakePocketUpdates.Length, 0)
-OverviewController.Shutdown()
+if (MonitorGetCount() >= 2) {
+    fakeCreateState.mode := "ok"
+    mon1Inst := OverviewController._GetOrCreateInstance(1, { x: 0, y: 0, w: 300, h: 200 }, true)
+    mon1Inst.visible := true
+    OverviewController.isOpen := true
+    OverviewController.currentMon := 1
+    fakePbStates := []
+    fakePocketUpdates := []
+    fakeCreateState.mode := "throw"
+    AssertTrue("MoveToMonitor(2) failure returns false", !OverviewController._ShowMonitor(2))
+    AssertTrue("MoveToMonitor(2) failure keeps mon 1 visible and isOpen true", OverviewController.isOpen && mon1Inst.visible)
+    AssertEq("MoveToMonitor(2) failure does not restore borders while mon 1 open", fakePbStates.Length + fakePocketUpdates.Length, 0)
+    OverviewController.Shutdown()
+}
 
 ; 6) Close() during very first Open() (_openingCount > 0 while isOpen is still false) cancels showing.
 fakeCreateState.mode := "close"
@@ -1800,45 +1807,47 @@ OverviewController.pendingHandoffMon := 0
 OverviewController.isOpen := true
 OverviewController.dragSession := { active: true, dragId: 1, sourceMon: 1, hoverMon: 1, hwnds: [], sourceZone: "workspace", title: "", icon: "", count: 0, lastCx: 100, lastCy: 100, waitingDrop: false, dropTick: 0 }
 
-dragTestMon.mon := 2
-OverviewController.creatingMonitors[2] := true
-OverviewController._DragPollTick()
-AssertEq("warm defer sets pendingHandoffMon to 2", OverviewController.pendingHandoffMon, 2)
-AssertEq("warm defer keeps hoverMon on 1", OverviewController.dragSession.hoverMon, 1)
-OverviewController.creatingMonitors.Delete(2)
-warmFailRes := OverviewController._GetOrCreateInstance(2, { x: 3200, y: 0, w: 300, h: 200 }, false)
-AssertEq("warming failure returns 0", warmFailRes, 0)
-AssertEq("warming failure clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
-AssertEq("warming failure pins hoverMon to failed monitor", OverviewController.dragSession.hoverMon, 2)
-callsAfterWarmFail := fakeCreateState.calls
-OverviewController._DragPollTick()
-OverviewController._DragPollTick()
-OverviewController._DragPollTick()
-AssertEq("subsequent _DragPollTick calls after warm fail do not retry Create", fakeCreateState.calls, callsAfterWarmFail)
+if (MonitorGetCount() >= 2) {
+    dragTestMon.mon := 2
+    OverviewController.creatingMonitors[2] := true
+    OverviewController._DragPollTick()
+    AssertEq("warm defer sets pendingHandoffMon to 2", OverviewController.pendingHandoffMon, 2)
+    AssertEq("warm defer keeps hoverMon on 1", OverviewController.dragSession.hoverMon, 1)
+    OverviewController.creatingMonitors.Delete(2)
+    warmFailRes := OverviewController._GetOrCreateInstance(2, { x: 3200, y: 0, w: 300, h: 200 }, false)
+    AssertEq("warming failure returns 0", warmFailRes, 0)
+    AssertEq("warming failure clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
+    AssertEq("warming failure pins hoverMon to failed monitor", OverviewController.dragSession.hoverMon, 2)
+    callsAfterWarmFail := fakeCreateState.calls
+    OverviewController._DragPollTick()
+    OverviewController._DragPollTick()
+    OverviewController._DragPollTick()
+    AssertEq("subsequent _DragPollTick calls after warm fail do not retry Create", fakeCreateState.calls, callsAfterWarmFail)
 
-; Sub-case B: real _DragPollTick defer-then-fail via _ShowForHandoff clears pendingHandoffMon, pins hoverMon, stops retries.
-fakeCreateState.calls := 0
-OverviewController.pendingHandoffMon := 2
-OverviewController.dragSession.hoverMon := 1
-OverviewController._DragPollTick()
-AssertEq("defer-then-fail tick called Create once", fakeCreateState.calls, 1)
-AssertEq("defer-then-fail tick clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
-AssertEq("defer-then-fail tick pins hoverMon to 2", OverviewController.dragSession.hoverMon, 2)
-OverviewController._DragPollTick()
-OverviewController._DragPollTick()
-OverviewController._DragPollTick()
-AssertEq("subsequent _DragPollTick calls on failed mon 2 do not retry Create", fakeCreateState.calls, 1)
+    ; Sub-case B: real _DragPollTick defer-then-fail via _ShowForHandoff clears pendingHandoffMon, pins hoverMon, stops retries.
+    fakeCreateState.calls := 0
+    OverviewController.pendingHandoffMon := 2
+    OverviewController.dragSession.hoverMon := 1
+    OverviewController._DragPollTick()
+    AssertEq("defer-then-fail tick called Create once", fakeCreateState.calls, 1)
+    AssertEq("defer-then-fail tick clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
+    AssertEq("defer-then-fail tick pins hoverMon to 2", OverviewController.dragSession.hoverMon, 2)
+    OverviewController._DragPollTick()
+    OverviewController._DragPollTick()
+    OverviewController._DragPollTick()
+    AssertEq("subsequent _DragPollTick calls on failed mon 2 do not retry Create", fakeCreateState.calls, 1)
 
-; Leaving mon 2 to mon 1 and returning to mon 2 allows a fresh handoff attempt.
-dragTestMon.mon := 1
-OverviewController._DragPollTick()
-AssertEq("leaving mon 2 resets hoverMon to 1", OverviewController.dragSession.hoverMon, 1)
-dragTestMon.mon := 2
-fakeCreateState.mode := "ok"
-OverviewController._DragPollTick()
-AssertEq("returning to mon 2 retries Create once", fakeCreateState.calls, 2)
-AssertEq("returning to mon 2 succeeds and sets hoverMon to 2", OverviewController.dragSession.hoverMon, 2)
-AssertEq("returning to mon 2 leaves pendingHandoffMon cleared", OverviewController.pendingHandoffMon, 0)
+    ; Leaving mon 2 to mon 1 and returning to mon 2 allows a fresh handoff attempt.
+    dragTestMon.mon := 1
+    OverviewController._DragPollTick()
+    AssertEq("leaving mon 2 resets hoverMon to 1", OverviewController.dragSession.hoverMon, 1)
+    dragTestMon.mon := 2
+    fakeCreateState.mode := "ok"
+    OverviewController._DragPollTick()
+    AssertEq("returning to mon 2 retries Create once", fakeCreateState.calls, 2)
+    AssertEq("returning to mon 2 succeeds and sets hoverMon to 2", OverviewController.dragSession.hoverMon, 2)
+    AssertEq("returning to mon 2 leaves pendingHandoffMon cleared", OverviewController.pendingHandoffMon, 0)
+}
 
 OverviewController.dragSession.active := false
 OverviewController.Shutdown()
