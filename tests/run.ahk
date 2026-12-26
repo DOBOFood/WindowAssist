@@ -19,6 +19,7 @@ OnTestError(err, mode) {
 ; stays untested here and is verified by hand.
 
 #Include ..\Lib\JSON.ahk
+#Include ..\Lib\Promise.ahk
 #Include ..\core\Globals.ahk
 #Include ..\core\Win32API.ahk
 #Include ..\core\App.ahk
@@ -27,6 +28,7 @@ OnTestError(err, mode) {
 #Include ..\core\Theme.ahk
 #Include ..\core\ConfigManager.ahk
 #Include ..\core\CaptureEngine.ahk
+#Include ..\core\WebViewManager.ahk
 #Include ..\modules\Workspaces\WindowMover.ahk
 #Include ..\modules\Workspaces\WorkspaceManager.ahk
 #Include ..\modules\Workspaces\PocketManager.ahk
@@ -1557,6 +1559,337 @@ AssertTrue("RepairArrayFields converts empty hotkey map to array", legacyEmptyMa
 AssertTrue("RepairArrayFields keeps populated hotkey array", legacyEmptyMapCfg["hotkeys"]["profiles"]["pop"]["window_pin"].Length == 1)
 AssertTrue("RepairArrayFields converts empty rules lists to arrays", (legacyEmptyMapCfg["rules"]["groupedProcesses"] is Array) && (legacyEmptyMapCfg["rules"]["ignoreProcesses"] is Array) && (legacyEmptyMapCfg["rules"]["appAssignments"] is Array))
 AssertTrue("RepairArrayFields restores empty maxWorkspacesPerMonitor", (legacyEmptyMapCfg["workspaces"]["maxWorkspacesPerMonitor"] is Array) && legacyEmptyMapCfg["workspaces"]["maxWorkspacesPerMonitor"].Length == 4)
+
+; --------------------------------------------- WebView2 timeouts & re-entrancy
+
+AssertTrue("WebViewManager envTimeoutMs is positive", WebViewManager.envTimeoutMs > 0)
+AssertTrue("WebViewManager controllerTimeoutMs is positive", WebViewManager.controllerTimeoutMs > 0)
+
+wvMgrText := FileRead(A_ScriptDir "\..\core\WebViewManager.ahk", "UTF-8")
+AssertTrue("WebViewManager GetSharedEnv passes timeout to await", InStr(wvMgrText, "envPromise.await(this.envTimeoutMs)") > 0)
+AssertTrue("WebViewManager Create passes timeout to await", InStr(wvMgrText, "ctrlPromise.await(this.controllerTimeoutMs)") > 0)
+AssertTrue("WebViewManager Create supports silent flag", InStr(wvMgrText, "silent := false") > 0 && InStr(wvMgrText, "if (!silent)") > 0)
+AssertTrue("WebViewManager GetSharedEnv deduplicates in-flight promise", InStr(wvMgrText, "sharedEnvPromise") > 0 && InStr(wvMgrText, "OnEnvLate") > 0)
+AssertTrue("WebViewManager Create does not double-wait via WebView2.CreateControllerAsync", !InStr(wvMgrText, "WebView2.CreateControllerAsync"))
+AssertTrue("WebViewManager Create has no unbounded .await()", !InStr(wvMgrText, ".await()"))
+AssertTrue("WebViewManager Create has no unbounded WebView2.create(", !InStr(wvMgrText, "WebView2.create("))
+AssertTrue("WebViewManager Create closes late controller after timeout", InStr(wvMgrText, "OnLateController") > 0 && InStr(wvMgrText, "lateWvc.Close()") > 0)
+AssertTrue("WebViewManager Create resets sharedEnv on timeout", InStr(wvMgrText, "this.sharedEnv := 0") > 0)
+AssertTrue("WebViewManager Create logs failure via ErrorLogger", InStr(wvMgrText, 'ErrorLogger.Record("WebViewManager.Create failed') > 0 && InStr(wvMgrText, "ErrorLogger.Write(") > 0)
+
+ovCtrlText := FileRead(A_ScriptDir "\..\modules\Overview\OverviewController.ahk", "UTF-8")
+AssertTrue("OverviewController passes silent=true to WebViewManager.Create", InStr(ovCtrlText, "false,`r`n                true") > 0 || InStr(ovCtrlText, "false,`n                true") > 0)
+
+promiseText := FileRead(A_ScriptDir "\..\Lib\Promise.ahk", "UTF-8")
+AssertTrue("Promise.await uses 64-bit GetTickCount64", InStr(promiseText, "GetTickCount64") > 0)
+AssertTrue("Promise.await does not use 32-bit A_TickCount", !RegExMatch(SubStr(promiseText, InStr(promiseText, "await(timeout"), 750), "\bA_TickCount\b"))
+
+; Scan project AHK files outside Lib/ for any unbounded .await() or WebView2.create( calls.
+Loop Files, A_ScriptDir "\..\*.ahk", "R" {
+    if (InStr(A_LoopFileFullPath, "\Lib\") || InStr(A_LoopFileFullPath, "\tests\"))
+        continue
+    src := FileRead(A_LoopFileFullPath, "UTF-8")
+    AssertTrue("no unbounded .await() in " A_LoopFileName, !InStr(src, ".await()"))
+    AssertTrue("no unbounded WebView2.create( in " A_LoopFileName, !InStr(src, "WebView2.create("))
+}
+
+; Promise.await must honor deadline even under continuous message traffic.
+awaitSpam := (*) => DllCall("PostMessage", "ptr", A_ScriptHwnd, "uint", 0, "ptr", 0, "ptr", 0)
+SetTimer(awaitSpam, 10)
+pendingP := Promise((resolve, reject) => 0)
+awaitStart := DllCall("kernel32\GetTickCount64", "int64")
+awaitTimedOut := false
+try {
+    pendingP.await(150)
+} catch as testAwaitErr {
+    awaitTimedOut := (testAwaitErr is TimeoutError)
+}
+awaitElapsed := DllCall("kernel32\GetTickCount64", "int64") - awaitStart
+SetTimer(awaitSpam, 0)
+AssertTrue("Promise.await throws TimeoutError under traffic", awaitTimedOut)
+AssertTrue("Promise.await honors deadline (>=120ms)", awaitElapsed >= 120)
+
+; Promise.await(0) returns TimeoutError immediately when still pending.
+zeroTimedOut := false
+try {
+    Promise((resolve, reject) => 0).await(0)
+} catch as testZeroErr {
+    zeroTimedOut := (testZeroErr is TimeoutError)
+}
+AssertTrue("Promise.await(0) throws TimeoutError immediately", zeroTimedOut)
+
+; OverviewController re-entrancy guard, pending show/handoff, cancel/shutdown races, and cleanup.
+origCreate := WebViewManager.GetOwnPropDesc("Create").Call
+origPbOnOverview := PinnedBorderManager.GetOwnPropDesc("OnOverviewChanged").Call
+origPocketUpdate := PocketManager.GetOwnPropDesc("UpdateBorder").Call
+origPushState := OverviewController.GetOwnPropDesc("PushStateToWeb").Call
+fakeCreateState := { calls: 0, lastSilent: -1, mode: "zero", resolveHook: 0 }
+fakeDestroyedHwnds := []
+fakePbStates := []
+fakePocketUpdates := []
+fakeOrigPocketWindows := PocketManager.pocketWindows
+origDestroy := WebViewManager.GetOwnPropDesc("Destroy").Call
+
+FakeCreate(self, hwnd, htmlPath, cb, isSettings := false, silent := false) {
+    global fakeCreateState
+    fakeCreateState.calls += 1
+    fakeCreateState.lastSilent := silent ? 1 : 0
+    if (fakeCreateState.mode == "throw")
+        throw Error("boom")
+    if (fakeCreateState.mode == "close") {
+        OverviewController.Close()
+        return { wvc: 0, wv: 0, hwnd: hwnd }
+    }
+    if (fakeCreateState.mode == "shutdown") {
+        OverviewController.Shutdown()
+        return { wvc: 0, wv: 0, hwnd: hwnd }
+    }
+    if (fakeCreateState.mode == "ok")
+        return { wvc: 0, wv: 0, hwnd: hwnd }
+    return 0
+}
+FakeDestroy(self, hwnd) {
+    global fakeDestroyedHwnds
+    fakeDestroyedHwnds.Push(hwnd)
+}
+FakePbOnOverview(self, open) {
+    global fakePbStates
+    fakePbStates.Push(open ? 1 : 0)
+}
+FakePocketUpdate(self, hwnd) {
+    global fakePocketUpdates
+    fakePocketUpdates.Push(hwnd)
+}
+FakePushState(self, monIdx := 0, force := false) {
+    return
+}
+WebViewManager.DefineProp("Create", { Call: FakeCreate })
+WebViewManager.DefineProp("Destroy", { Call: FakeDestroy })
+PinnedBorderManager.DefineProp("OnOverviewChanged", { Call: FakePbOnOverview })
+PocketManager.DefineProp("UpdateBorder", { Call: FakePocketUpdate })
+OverviewController.DefineProp("PushStateToWeb", { Call: FakePushState })
+PocketManager.pocketWindows := [55555]
+
+OverviewController.instances := Map()
+OverviewController.creatingMonitors := Map()
+OverviewController.pendingShowMon := 0
+OverviewController.pendingHandoffMon := 0
+OverviewController._openingCount := 0
+OverviewController.isOpen := false
+OverviewController.overlayGui := 0
+OverviewController.webInstance := 0
+
+; 1) In-flight guard prevents duplicate creation, queues pendingShowMon, and defers _ShowForHandoff.
+OverviewController.creatingMonitors[2] := true
+reentRes := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
+AssertEq("in-flight _GetOrCreateInstance returns 0", reentRes, 0)
+AssertEq("in-flight _GetOrCreateInstance does not call WebViewManager.Create", fakeCreateState.calls, 0)
+AssertTrue("in-flight _GetOrCreateInstance preserves creatingMonitors flag", OverviewController.creatingMonitors.Has(2))
+AssertTrue("_ShowMonitor queues pendingShowMon while creating", OverviewController._ShowMonitor(2))
+AssertEq("pendingShowMon set to 2", OverviewController.pendingShowMon, 2)
+AssertEq("_ShowMonitor queue does not call WebViewManager.Create", fakeCreateState.calls, 0)
+AssertTrue("_ShowForHandoff defers while creating", !OverviewController._ShowForHandoff(2))
+AssertEq("pendingHandoffMon set to 2", OverviewController.pendingHandoffMon, 2)
+AssertEq("_ShowForHandoff defer does not call WebViewManager.Create", fakeCreateState.calls, 0)
+OverviewController.creatingMonitors.Delete(2)
+
+; 2) Completing _GetOrCreateInstance flushes pendingShowMon via timer and passes silent=true.
+fakeCreateState.mode := "ok"
+warmedInst := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
+AssertTrue("warmed instance succeeds", IsObject(warmedInst))
+AssertEq("OverviewController passes silent=true to WebViewManager.Create", fakeCreateState.lastSilent, 1)
+Sleep(30)
+AssertEq("pendingShowMon flushed after warm", OverviewController.pendingShowMon, 0)
+AssertTrue("flushed pendingShowMon opens Overview on mon 2", OverviewController.isOpen && OverviewController.currentMon == 2)
+OverviewController.Shutdown()
+
+; 3) Failed creation destroys ovGui, clears creatingMonitors, and does not cache instance.
+fakeCreateState.calls := 0
+fakeCreateState.mode := "zero"
+fakeDestroyedHwnds := []
+fakePbStates := []
+fakePocketUpdates := []
+failRes := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
+AssertEq("failed _GetOrCreateInstance returns 0", failRes, 0)
+AssertEq("failed _GetOrCreateInstance called Create once", fakeCreateState.calls, 1)
+AssertEq("failed _GetOrCreateInstance called Destroy once", fakeDestroyedHwnds.Length, 1)
+AssertTrue("failed _GetOrCreateInstance leaves no destroyed hwnd alive", !DllCall("user32\IsWindow", "ptr", fakeDestroyedHwnds[1], "int"))
+AssertTrue("failed _GetOrCreateInstance clears creatingMonitors", !OverviewController.creatingMonitors.Has(2))
+AssertTrue("failed _GetOrCreateInstance does not cache monitor", !OverviewController.instances.Has(2))
+
+; 4) Exception during Create cleans up ovGui, resets isOpen when no other monitor is visible, restores borders.
+fakeCreateState.mode := "throw"
+OverviewController.isOpen := true
+showFailRes := OverviewController._ShowMonitor(2)
+AssertTrue("_ShowMonitor returns false when Create throws", !showFailRes)
+AssertEq("exception path destroyed ovGui", fakeDestroyedHwnds.Length, 2)
+AssertTrue("exception path leaves no hwnd alive", !DllCall("user32\IsWindow", "ptr", fakeDestroyedHwnds[2], "int"))
+AssertTrue("exception path resets isOpen", !OverviewController.isOpen)
+AssertTrue("exception path clears creatingMonitors", !OverviewController.creatingMonitors.Has(2))
+AssertTrue("exception path calls PinnedBorderManager.OnOverviewChanged(false)", fakePbStates.Length == 1 && fakePbStates[1] == 0)
+AssertTrue("exception path restores PocketManager borders", fakePocketUpdates.Length == 1 && fakePocketUpdates[1] == 55555)
+
+; 5) Failed MoveToMonitor keeps an already-visible monitor open (does not hide it or restore borders).
+fakeCreateState.mode := "ok"
+mon1Inst := OverviewController._GetOrCreateInstance(1, { x: 0, y: 0, w: 300, h: 200 }, true)
+mon1Inst.visible := true
+OverviewController.isOpen := true
+OverviewController.currentMon := 1
+fakePbStates := []
+fakePocketUpdates := []
+fakeCreateState.mode := "throw"
+AssertTrue("MoveToMonitor(2) failure returns false", !OverviewController._ShowMonitor(2))
+AssertTrue("MoveToMonitor(2) failure keeps mon 1 visible and isOpen true", OverviewController.isOpen && mon1Inst.visible)
+AssertEq("MoveToMonitor(2) failure does not restore borders while mon 1 open", fakePbStates.Length + fakePocketUpdates.Length, 0)
+OverviewController.Shutdown()
+
+; 6) Close() during very first Open() (_openingCount > 0 while isOpen is still false) cancels showing.
+fakeCreateState.mode := "close"
+OverviewController.isOpen := false
+cancelShowRes := OverviewController._ShowMonitor(2)
+AssertTrue("Close during first Open cancels _ShowMonitor", !cancelShowRes)
+AssertTrue("Overview remains closed after cancelled first Open", !OverviewController.isOpen)
+AssertEq("_openingCount returns to 0 after cancel", OverviewController._openingCount, 0)
+if (OverviewController.instances.Has(2))
+    AssertTrue("cancelled first Open leaves instance hidden", !OverviewController.instances[2].visible)
+OverviewController.Shutdown()
+
+; 7) Shutdown() during in-flight _GetOrCreateInstance discards returned instance and does not cache it.
+fakeCreateState.mode := "shutdown"
+fakeDestroyedHwnds := []
+staleRes := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
+AssertEq("Shutdown during create returns 0", staleRes, 0)
+AssertEq("Shutdown during create destroys returned ovGui", fakeDestroyedHwnds.Length, 1)
+AssertTrue("Shutdown during create leaves no hwnd alive", !DllCall("user32\IsWindow", "ptr", fakeDestroyedHwnds[1], "int"))
+AssertTrue("Shutdown during create does not cache instance", !OverviewController.instances.Has(2))
+AssertTrue("Shutdown during create clears creatingMonitors", !OverviewController.creatingMonitors.Has(2))
+
+; 8) Defer-then-fail handoff (both via failed warm and via _ShowForHandoff failure) resets
+; pendingHandoffMon, pins hoverMon, stops retry loops on subsequent _DragPollTick calls, and allows retry after leaving/returning.
+origReadCursor := OverviewController.GetOwnPropDesc("_ReadCursorPos").Call
+origGetMonAtPt := OverviewController.GetOwnPropDesc("_GetMonitorAtPoint").Call
+origIsDragBtnDown := OverviewController.GetOwnPropDesc("_IsDragButtonDown").Call
+origSendDragClear := OverviewController.GetOwnPropDesc("_SendDragClear").Call
+origSendDragSync := OverviewController.GetOwnPropDesc("_SendDragSync").Call
+dragTestMon := { mon: 2 }
+FakeReadCursor(self, &cx, &cy) {
+    global dragTestMon
+    cx := dragTestMon.mon == 2 ? 3300 : 100
+    cy := 100
+    return true
+}
+FakeGetMonAtPt(self, x, y) {
+    return x >= 3200 ? 2 : 1
+}
+FakeDragBtnDown(self) => true
+FakeNoopDrag(self, monIdx, arg := 0, arg2 := 0) {
+    return
+}
+OverviewController.DefineProp("_ReadCursorPos", { Call: FakeReadCursor })
+OverviewController.DefineProp("_GetMonitorAtPoint", { Call: FakeGetMonAtPt })
+OverviewController.DefineProp("_IsDragButtonDown", { Call: FakeDragBtnDown })
+OverviewController.DefineProp("_SendDragClear", { Call: FakeNoopDrag })
+OverviewController.DefineProp("_SendDragSync", { Call: FakeNoopDrag })
+
+; Sub-case A: handoff deferred during warming, then warming fails -> no retry on next _DragPollTick calls.
+fakeCreateState.calls := 0
+fakeCreateState.mode := "zero"
+OverviewController.instances := Map()
+OverviewController.creatingMonitors := Map()
+OverviewController.pendingHandoffMon := 0
+OverviewController.isOpen := true
+OverviewController.dragSession := { active: true, dragId: 1, sourceMon: 1, hoverMon: 1, hwnds: [], sourceZone: "workspace", title: "", icon: "", count: 0, lastCx: 100, lastCy: 100, waitingDrop: false, dropTick: 0 }
+
+dragTestMon.mon := 2
+OverviewController.creatingMonitors[2] := true
+OverviewController._DragPollTick()
+AssertEq("warm defer sets pendingHandoffMon to 2", OverviewController.pendingHandoffMon, 2)
+AssertEq("warm defer keeps hoverMon on 1", OverviewController.dragSession.hoverMon, 1)
+OverviewController.creatingMonitors.Delete(2)
+warmFailRes := OverviewController._GetOrCreateInstance(2, { x: 3200, y: 0, w: 300, h: 200 }, false)
+AssertEq("warming failure returns 0", warmFailRes, 0)
+AssertEq("warming failure clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
+AssertEq("warming failure pins hoverMon to failed monitor", OverviewController.dragSession.hoverMon, 2)
+callsAfterWarmFail := fakeCreateState.calls
+OverviewController._DragPollTick()
+OverviewController._DragPollTick()
+OverviewController._DragPollTick()
+AssertEq("subsequent _DragPollTick calls after warm fail do not retry Create", fakeCreateState.calls, callsAfterWarmFail)
+
+; Sub-case B: real _DragPollTick defer-then-fail via _ShowForHandoff clears pendingHandoffMon, pins hoverMon, stops retries.
+fakeCreateState.calls := 0
+OverviewController.pendingHandoffMon := 2
+OverviewController.dragSession.hoverMon := 1
+OverviewController._DragPollTick()
+AssertEq("defer-then-fail tick called Create once", fakeCreateState.calls, 1)
+AssertEq("defer-then-fail tick clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
+AssertEq("defer-then-fail tick pins hoverMon to 2", OverviewController.dragSession.hoverMon, 2)
+OverviewController._DragPollTick()
+OverviewController._DragPollTick()
+OverviewController._DragPollTick()
+AssertEq("subsequent _DragPollTick calls on failed mon 2 do not retry Create", fakeCreateState.calls, 1)
+
+; Leaving mon 2 to mon 1 and returning to mon 2 allows a fresh handoff attempt.
+dragTestMon.mon := 1
+OverviewController._DragPollTick()
+AssertEq("leaving mon 2 resets hoverMon to 1", OverviewController.dragSession.hoverMon, 1)
+dragTestMon.mon := 2
+fakeCreateState.mode := "ok"
+OverviewController._DragPollTick()
+AssertEq("returning to mon 2 retries Create once", fakeCreateState.calls, 2)
+AssertEq("returning to mon 2 succeeds and sets hoverMon to 2", OverviewController.dragSession.hoverMon, 2)
+AssertEq("returning to mon 2 leaves pendingHandoffMon cleared", OverviewController.pendingHandoffMon, 0)
+
+OverviewController.dragSession.active := false
+OverviewController.Shutdown()
+OverviewController.DefineProp("_ReadCursorPos", { Call: origReadCursor })
+OverviewController.DefineProp("_GetMonitorAtPoint", { Call: origGetMonAtPt })
+OverviewController.DefineProp("_IsDragButtonDown", { Call: origIsDragBtnDown })
+OverviewController.DefineProp("_SendDragClear", { Call: origSendDragClear })
+OverviewController.DefineProp("_SendDragSync", { Call: origSendDragSync })
+
+; 9) _HideInstance resets HotIfWinActive criterion even when Escape hotkey is not registered for that HWND.
+unregGui := Gui("-Caption +ToolWindow")
+unregGui.Show("NoActivate Hide w100 h100")
+OverviewController._HideInstance({ hwnd: unregGui.Hwnd, gui: unregGui, visible: true })
+probeFn := (*) => 0
+Hotkey("F24", probeFn, "On")
+HotIfWinActive()
+hotIfResetOk := true
+try {
+    Hotkey("F24", "Off")
+} catch {
+    hotIfResetOk := false
+}
+unregGui.Destroy()
+AssertTrue("_HideInstance resets HotIfWinActive when Escape hotkey is missing", hotIfResetOk)
+
+; Check all HotIfWinActive blocks in OverviewController use finally to reset HotIf.
+ovHotIfCheck := FileRead(A_ScriptDir "\..\modules\Overview\OverviewController.ahk", "UTF-8")
+AssertEq("OverviewController HotIfWinActive reset count matches finally blocks", CountText(ovHotIfCheck, "HotIfWinActive()"), 3)
+AssertTrue("OverviewController wraps _HideInstance Escape Off in inner try/finally", InStr(ovHotIfCheck, 'try Hotkey("Escape", "Off")') > 0)
+
+; 10) Subsequent creation succeeds cleanly after failures/cancel/shutdown.
+fakeCreateState.mode := "ok"
+retryInst := OverviewController._GetOrCreateInstance(2, { x: 0, y: 0, w: 300, h: 200 }, false)
+AssertTrue("retry after failure succeeds", IsObject(retryInst))
+AssertTrue("retry caches instance", OverviewController.instances.Has(2))
+AssertTrue("retry clears creatingMonitors", !OverviewController.creatingMonitors.Has(2))
+retryHwnd := retryInst.hwnd
+OverviewController.Shutdown()
+AssertTrue("Shutdown destroys cached overview hwnd", !DllCall("user32\IsWindow", "ptr", retryHwnd, "int"))
+AssertEq("Shutdown clears instances", OverviewController.instances.Count, 0)
+AssertEq("Shutdown clears creatingMonitors", OverviewController.creatingMonitors.Count, 0)
+AssertEq("Shutdown clears pendingShowMon", OverviewController.pendingShowMon, 0)
+AssertEq("Shutdown clears pendingHandoffMon", OverviewController.pendingHandoffMon, 0)
+
+; Restore original methods and state.
+PocketManager.pocketWindows := fakeOrigPocketWindows
+WebViewManager.DefineProp("Create", { Call: origCreate })
+WebViewManager.DefineProp("Destroy", { Call: origDestroy })
+PinnedBorderManager.DefineProp("OnOverviewChanged", { Call: origPbOnOverview })
+PocketManager.DefineProp("UpdateBorder", { Call: origPocketUpdate })
+OverviewController.DefineProp("PushStateToWeb", { Call: origPushState })
 
 ; ------------------------------------------------------- AHK v1 leftovers
 

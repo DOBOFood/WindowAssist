@@ -3,6 +3,10 @@
 class WebViewManager {
     static instances := Map()
     static sharedEnv := 0
+    static sharedEnvPromise := 0
+    static _sharedEnvState := 0
+    static envTimeoutMs := 8000
+    static controllerTimeoutMs := 8000
 
     /**
      * Initializes or retrieves the shared WebView2 environment across all application windows.
@@ -12,11 +16,54 @@ class WebViewManager {
         if this.sharedEnv
             return this.sharedEnv
 
-        userDataDir := A_Temp "\WindowAssist_WebView2"
-        if !DirExist(userDataDir)
-            DirCreate(userDataDir)
+        if (this.sharedEnvPromise) {
+            envPromise := this.sharedEnvPromise
+            envState := (IsObject(this._sharedEnvState) && this._sharedEnvState.promise == envPromise)
+                ? this._sharedEnvState
+                : { promise: envPromise, timedOut: false }
+        } else {
+            userDataDir := A_Temp "\WindowAssist_WebView2"
+            if !DirExist(userDataDir)
+                DirCreate(userDataDir)
 
-        this.sharedEnv := WebView2.CreateEnvironmentAsync(, userDataDir).await()
+            envPromise := WebView2.CreateEnvironmentAsync(, userDataDir)
+            envState := { promise: envPromise, timedOut: false }
+            this.sharedEnvPromise := envPromise
+            this._sharedEnvState := envState
+            ; Populate sharedEnv only if this attempt was not invalidated by timeout/failure,
+            ; and swallow late rejections so Promise does not raise unhandledRejection.
+            OnEnvLate(resolvedEnv) {
+                if (!envState.timedOut && !this.sharedEnv && IsObject(resolvedEnv))
+                    this.sharedEnv := resolvedEnv
+            }
+            envPromise.then(OnEnvLate, (*) => 0)
+        }
+
+        try {
+            env := envPromise.await(this.envTimeoutMs)
+        } catch as err {
+            if (err is TimeoutError)
+                envState.timedOut := true
+            if (this.sharedEnvPromise == envPromise) {
+                this.sharedEnvPromise := 0
+                this._sharedEnvState := 0
+                this.sharedEnv := 0
+            }
+            throw err
+        }
+
+        if (this.sharedEnvPromise == envPromise) {
+            this.sharedEnvPromise := 0
+            this._sharedEnvState := 0
+        }
+        if (envState.timedOut)
+            throw TimeoutError()
+        if !IsObject(env) {
+            if (!this.sharedEnv)
+                this.sharedEnv := 0
+            throw Error("CreateEnvironmentAsync returned non-object")
+        }
+        this.sharedEnv := env
         return this.sharedEnv
     }
 
@@ -25,11 +72,16 @@ class WebViewManager {
      * @param guiHwnd Parent window handle.
      * @param htmlPath Path to target HTML document.
      * @param onMessageCallback Callback invoked when a JSON message is received from WebView2.
+     * @param isSettings Whether this is the interactive settings window.
+     * @param silent When true, log errors without showing a modal MsgBox.
      * @returns {Object|Integer} Controller instance wrapper or 0 on failure.
      */
-    static Create(guiHwnd, htmlPath, onMessageCallback, isSettings := false) {
+    static Create(guiHwnd, htmlPath, onMessageCallback, isSettings := false, silent := false) {
         if !FileExist(htmlPath) {
-            MsgBox("File not found:`n" htmlPath, "WindowAssist Error", 0x10)
+            ErrorLogger.Record("WebViewManager.Create missing file: " htmlPath)
+            try ErrorLogger.Write("[" FormatTime(A_Now, "yyyy-MM-dd HH:mm:ss") "] WebViewManager.Create missing file (hwnd=" guiHwnd ", path=" htmlPath ")`n")
+            if (!silent)
+                MsgBox("File not found:`n" htmlPath, "WindowAssist Error", 0x10)
             return 0
         }
 
@@ -39,13 +91,40 @@ class WebViewManager {
         if !DirExist(userDataDir)
             DirCreate(userDataDir)
 
+        wvc := 0
         try {
-            env := 0
-            try env := this.GetSharedEnv()
+            try {
+                env := this.GetSharedEnv()
+            } catch as envErr {
+                ErrorLogger.Record("WebViewManager.GetSharedEnv failed: " envErr.Message)
+                throw envErr
+            }
+            if !IsObject(env)
+                throw Error("Shared WebView2 environment is unavailable")
 
-            wvc := env ? env.CreateCoreWebView2ControllerAsync(guiHwnd).await() : WebView2.create(guiHwnd, , , userDataDir)
-            if !IsObject(wvc)
+            ctrlPromise := env.CreateCoreWebView2ControllerAsync(guiHwnd)
+            ; Close late controllers if this call timed out before WebView2 replied,
+            ; so orphaned WebView2 instances cannot accumulate inside the shared runtime.
+            ; Remember timeout state on an object so the nested closure updates it cleanly.
+            lateState := { timedOut: false }
+            ctrlPromise.then(OnLateController, (*) => 0)
+            OnLateController(lateWvc) {
+                if (lateState.timedOut && IsObject(lateWvc)) {
+                    try lateWvc.Close()
+                }
+            }
+            try {
+                wvc := ctrlPromise.await(this.controllerTimeoutMs)
+            } catch as awaitErr {
+                lateState.timedOut := true
+                if (awaitErr is TimeoutError)
+                    this.sharedEnv := 0
+                throw awaitErr
+            }
+            if !IsObject(wvc) {
+                ErrorLogger.Record("WebViewManager.Create returned non-object (hwnd=" guiHwnd ")")
                 return 0
+            }
 
             wvc.Fill()
             wvc.IsVisible := true
@@ -83,10 +162,19 @@ class WebViewManager {
             this.instances[guiHwnd] := instance
             return instance
         } catch as err {
-            msg := InStr(err.Message, "0x80070002")
-                ? "Microsoft Edge WebView2 Runtime is not installed.`nPlease install the Evergreen Bootstrapper from Microsoft."
-                : ("Failed to initialize WebView2:`n" err.Message)
-            MsgBox(msg, "WindowAssist Error", 0x10)
+            if IsObject(wvc) {
+                try wvc.Close()
+            }
+            if (this.instances.Has(guiHwnd))
+                this.instances.Delete(guiHwnd)
+            ErrorLogger.Record("WebViewManager.Create failed (hwnd=" guiHwnd "): " err.Message)
+            try ErrorLogger.Write("[" FormatTime(A_Now, "yyyy-MM-dd HH:mm:ss") "] WebViewManager.Create failed (hwnd=" guiHwnd ", path=" htmlPath "): " Type(err) " - " err.Message "`n")
+            if (!silent) {
+                msg := InStr(err.Message, "0x80070002")
+                    ? "Microsoft Edge WebView2 Runtime is not installed.`nPlease install the Evergreen Bootstrapper from Microsoft."
+                    : ("Failed to initialize WebView2:`n" err.Message)
+                MsgBox(msg, "WindowAssist Error", 0x10)
+            }
             return 0
         }
     }

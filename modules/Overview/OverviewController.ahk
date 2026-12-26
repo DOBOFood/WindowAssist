@@ -6,6 +6,13 @@ class OverviewController {
     static webInstance := 0
     static currentMon := 1
     static instances := Map() ; monIdx -> { mon, gui, hwnd, web, bounds, visible, ready }
+    static creatingMonitors := Map() ; monIdx -> true while WebView2 controller creation is in flight
+    static pendingShowMon := 0
+    static pendingHandoffMon := 0
+    static _lifecycleEpoch := 0
+    static _closeGen := 0
+    static _openingCount := 0
+    static _pendingShowTimerFn := 0
     static dragSession := {
         active: false,
         dragId: 0,
@@ -70,6 +77,10 @@ class OverviewController {
         return { x: mL, y: mT, w: mR - mL, h: mB - mT }
     }
 
+    static _GetMonitorAtPoint(x, y) => TryGetMonitorAtPoint(x, y)
+
+    static _IsDragButtonDown() => GetKeyState("LButton", "P")
+
     static _ReadCursorPos(&cx, &cy) {
         pt := Buffer(8, 0)
         cx := 0
@@ -113,6 +124,33 @@ class OverviewController {
         return result
     }
 
+    static _RestoreBorders() {
+        for h in PocketManager.pocketWindows {
+            PocketManager.UpdateBorder(h)
+        }
+        PinnedBorderManager.OnOverviewChanged(false)
+    }
+
+    static _HideBorders() {
+        for h in PocketManager.pocketWindows {
+            if PocketManager.borderGuis.Has(h) {
+                try PocketManager.borderGuis[h].Hide()
+            }
+        }
+        PinnedBorderManager.OnOverviewChanged(true)
+    }
+
+    static _FlushPendingShow() {
+        monIdx := this.pendingShowMon
+        if (!monIdx)
+            return
+        this.pendingShowMon := 0
+        if (this.creatingMonitors.Has(monIdx))
+            return
+        if (this.instances.Has(monIdx))
+            this._ShowMonitor(monIdx)
+    }
+
     static _GetOrCreateInstance(monIdx, bounds, showNow := true) {
         if (this.instances.Has(monIdx)) {
             existing := this.instances[monIdx]
@@ -125,51 +163,113 @@ class OverviewController {
             this.instances.Delete(monIdx)
         }
 
-        ovGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale")
-        ovGui.BackColor := "000000"
-
-        ; Extend DWM frame into client area to enable WebView2 background transparency
-        try {
-            ovHwnd := ovGui.Hwnd
-            margins := Buffer(16, 0)
-            NumPut('int', -1, 'int', -1, 'int', -1, 'int', -1, margins)
-            DllCall('dwmapi\DwmExtendFrameIntoClientArea', 'ptr', ovHwnd, 'ptr', margins)
-        }
-
-        ; Position the HWND on the target monitor at its exact pixel bounds BEFORE
-        ; creating WebView2 so the controller initializes directly at that monitor's DPI.
-        showOpts := showNow
-            ? ("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
-            : ("NoActivate Hide x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
-        ovGui.Show(showOpts)
-
-        inst := {
-            mon: monIdx,
-            gui: ovGui,
-            hwnd: ovGui.Hwnd,
-            web: 0,
-            bounds: { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h },
-            visible: !!showNow,
-            ready: false
-        }
-
-        ovGui.OnEvent("Size", (guiObj, minMax, newW, newH) => (inst.web ? WebViewManager.Resize(inst.web, newW, newH) : 0))
-
-        htmlFile := A_ScriptDir "\web\overview.html"
-        webInst := WebViewManager.Create(
-            ovGui.Hwnd,
-            htmlFile,
-            (data) => this.OnIPCMessage(data, monIdx)
-        )
-
-        if (!webInst) {
-            try ovGui.Destroy()
+        ; Guard against re-entrant creation (e.g. _WarmOtherMonitors timer and _ShowMonitor
+        ; overlapping while WebViewManager.Create pumps messages inside Promise.await).
+        if (this.creatingMonitors.Has(monIdx)) {
+            ErrorLogger.Record("OverviewController._GetOrCreateInstance skipped duplicate in-flight mon=" monIdx)
             return 0
         }
 
-        inst.web := webInst
-        this.instances[monIdx] := inst
-        return inst
+        startEpoch := this._lifecycleEpoch
+        this.creatingMonitors[monIdx] := true
+        ovGui := 0
+        webInst := 0
+        createdInst := 0
+        try {
+            ovGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale")
+            ovGui.BackColor := "000000"
+
+            ; Extend DWM frame into client area to enable WebView2 background transparency
+            try {
+                ovHwnd := ovGui.Hwnd
+                margins := Buffer(16, 0)
+                NumPut('int', -1, 'int', -1, 'int', -1, 'int', -1, margins)
+                DllCall('dwmapi\DwmExtendFrameIntoClientArea', 'ptr', ovHwnd, 'ptr', margins)
+            }
+
+            ; Position the HWND on the target monitor at its exact pixel bounds BEFORE
+            ; creating WebView2 so the controller initializes directly at that monitor's DPI.
+            showOpts := showNow
+                ? ("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+                : ("NoActivate Hide x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+            ovGui.Show(showOpts)
+
+            inst := {
+                mon: monIdx,
+                gui: ovGui,
+                hwnd: ovGui.Hwnd,
+                web: 0,
+                bounds: { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h },
+                visible: !!showNow,
+                ready: false
+            }
+
+            ovGui.OnEvent("Size", (guiObj, minMax, newW, newH) => (inst.web ? WebViewManager.Resize(inst.web, newW, newH) : 0))
+
+            htmlFile := A_ScriptDir "\web\overview.html"
+            webInst := WebViewManager.Create(
+                ovGui.Hwnd,
+                htmlFile,
+                (data) => this.OnIPCMessage(data, monIdx),
+                false,
+                true
+            )
+
+            if (!webInst) {
+                ErrorLogger.Record("OverviewController._GetOrCreateInstance failed mon=" monIdx " hwnd=" ovGui.Hwnd)
+                try WebViewManager.Destroy(ovGui.Hwnd)
+                try ovGui.Destroy()
+                ovGui := 0
+                return 0
+            }
+
+            ; If Shutdown() ran while WebViewManager.Create was awaiting, discard the new instance
+            ; instead of caching it after teardown.
+            if (startEpoch != this._lifecycleEpoch) {
+                ErrorLogger.Record("OverviewController._GetOrCreateInstance discarded stale instance after Shutdown mon=" monIdx)
+                try WebViewManager.Destroy(ovGui.Hwnd)
+                try ovGui.Destroy()
+                ovGui := 0
+                return 0
+            }
+
+            inst.web := webInst
+            this.instances[monIdx] := inst
+            createdInst := inst
+            ovGui := 0
+            return inst
+        } catch as err {
+            ErrorLogger.Record("OverviewController._GetOrCreateInstance exception mon=" monIdx ": " err.Message)
+            if (ovGui) {
+                try WebViewManager.Destroy(ovGui.Hwnd)
+                try ovGui.Destroy()
+            }
+            if (this.instances.Has(monIdx))
+                this.instances.Delete(monIdx)
+            return 0
+        } finally {
+            if (this.creatingMonitors.Has(monIdx))
+                this.creatingMonitors.Delete(monIdx)
+            if (createdInst && startEpoch == this._lifecycleEpoch && this.pendingShowMon == monIdx) {
+                if (!this._pendingShowTimerFn)
+                    this._pendingShowTimerFn := ObjBindMethod(this, "_FlushPendingShow")
+                SetTimer(this._pendingShowTimerFn, -1)
+            } else if (!createdInst) {
+                if (this.pendingShowMon == monIdx)
+                    this.pendingShowMon := 0
+                if (this.pendingHandoffMon == monIdx) {
+                    this.pendingHandoffMon := 0
+                    ; If warming failed while a drag handoff was deferred on this monitor,
+                    ; record hoverMon so subsequent _DragPollTick runs do not retry immediately.
+                    if (this.dragSession.active && startEpoch == this._lifecycleEpoch) {
+                        cx := 0, cy := 0
+                        this._ReadCursorPos(&cx, &cy)
+                        if (this._GetMonitorAtPoint(cx, cy) == monIdx)
+                            this.dragSession.hoverMon := monIdx
+                    }
+                }
+            }
+        }
     }
 
     static _WarmInstance(monIdx) {
@@ -187,7 +287,7 @@ class OverviewController {
         Loop monCount {
             if (A_Index == this.currentMon)
                 continue
-            if (!this.instances.Has(A_Index))
+            if (!this.instances.Has(A_Index) && !this.creatingMonitors.Has(A_Index))
                 this._WarmInstance(A_Index)
         }
     }
@@ -205,8 +305,10 @@ class OverviewController {
             return
         try {
             HotIfWinActive("ahk_id " inst.hwnd)
-            Hotkey("Escape", "Off")
-            HotIfWinActive()
+            try Hotkey("Escape", "Off")
+        } catch {
+        } finally {
+            try HotIfWinActive()
         }
         try inst.gui.Hide()
         inst.visible := false
@@ -232,8 +334,10 @@ class OverviewController {
         try DllCall("user32\SetForegroundWindow", "ptr", targetInst.hwnd)
         try {
             HotIfWinActive("ahk_id " targetInst.hwnd)
-            Hotkey("Escape", (*) => OverviewController.Close(), "On")
-            HotIfWinActive()
+            try Hotkey("Escape", (*) => OverviewController.Close(), "On")
+        } catch {
+        } finally {
+            try HotIfWinActive()
         }
         this.EnsureTopmost()
         return true
@@ -243,19 +347,58 @@ class OverviewController {
         safeMon := this.ResolveTargetMonitor(monIdx, MonitorGetCount())
         bounds := this._GetMonitorBounds(safeMon)
 
-        ; Hide any other visible monitor instance so only one Overview is shown at a time
+        if (this.creatingMonitors.Has(safeMon)) {
+            ; Remember the show request so _GetOrCreateInstance's completion displays this monitor
+            ; instead of silently dropping the user's request during background warming.
+            this.pendingShowMon := safeMon
+            ErrorLogger.Record("OverviewController._ShowMonitor queued pendingShowMon=" safeMon)
+            return true
+        }
+
+        ; A fresh explicit show request supersedes any previously queued monitor.
+        this.pendingShowMon := 0
+
+        startEpoch := this._lifecycleEpoch
+        startCloseGen := this._closeGen
+        hadCached := this.instances.Has(safeMon)
+        this._openingCount += 1
+        inst := 0
+        try {
+            inst := this._GetOrCreateInstance(safeMon, bounds, false)
+        } finally {
+            this._openingCount := Max(0, this._openingCount - 1)
+        }
+
+        if (!inst) {
+            if (!this.creatingMonitors.Has(safeMon)) {
+                hasVisibleOther := false
+                for _, other in this.instances {
+                    if (other && other.HasOwnProp("visible") && other.visible && other.hwnd && DllCall("user32\IsWindow", "ptr", other.hwnd, "int")) {
+                        hasVisibleOther := true
+                        break
+                    }
+                }
+                if (!hasVisibleOther) {
+                    this.isOpen := false
+                    this.overlayGui := 0
+                    this.webInstance := 0
+                    this._RestoreBorders()
+                }
+            }
+            return false
+        }
+
+        ; If Close() or Shutdown() fired while WebView2 was being created (including during
+        ; the very first Open() before isOpen became true), keep the instance hidden.
+        if (startEpoch != this._lifecycleEpoch || startCloseGen != this._closeGen) {
+            this._HideInstance(inst)
+            return false
+        }
+
+        ; Hide any other visible monitor instance only after the target instance is ready.
         for m, other in this.instances {
             if (m != safeMon)
                 this._HideInstance(other)
-        }
-
-        hadCached := this.instances.Has(safeMon)
-        inst := this._GetOrCreateInstance(safeMon, bounds, true)
-        if (!inst) {
-            this.isOpen := false
-            this.overlayGui := 0
-            this.webInstance := 0
-            return false
         }
 
         this.currentMon := safeMon
@@ -263,30 +406,26 @@ class OverviewController {
         this.webInstance := inst.web
         this.isOpen := true
 
-        if (hadCached) {
-            if (this.NeedsBoundsUpdate(inst.bounds, bounds)) {
-                inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
-                WebViewManager.Resize(inst.web, bounds.w, bounds.h)
-                inst.bounds := { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
-            } else {
-                inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
-            }
+        if (hadCached && this.NeedsBoundsUpdate(inst.bounds, bounds)) {
+            inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
+            WebViewManager.Resize(inst.web, bounds.w, bounds.h)
+            inst.bounds := { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+        } else {
+            inst.gui.Show("x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
         }
         inst.visible := true
 
         DllCall("user32\SetForegroundWindow", "ptr", inst.hwnd)
 
-        HotIfWinActive("ahk_id " inst.hwnd)
-        Hotkey("Escape", (*) => OverviewController.Close(), "On")
-        HotIfWinActive()
+        try {
+            HotIfWinActive("ahk_id " inst.hwnd)
+            Hotkey("Escape", (*) => OverviewController.Close(), "On")
+        } finally {
+            HotIfWinActive()
+        }
 
         ; Hide physical pocket and pinned borders so they do not show above or interfere with Overview
-        for h in PocketManager.pocketWindows {
-            if PocketManager.borderGuis.Has(h) {
-                try PocketManager.borderGuis[h].Hide()
-            }
-        }
-        PinnedBorderManager.OnOverviewChanged(true)
+        this._HideBorders()
 
         this.PushStateToWeb(safeMon)
         this._ScheduleWarmOtherMonitors()
@@ -297,9 +436,27 @@ class OverviewController {
         safeMon := this.ResolveTargetMonitor(targetMon, MonitorGetCount())
         bounds := this._GetMonitorBounds(safeMon)
 
-        inst := this._GetOrCreateInstance(safeMon, bounds, false)
-        if (!inst)
+        if (this.creatingMonitors.Has(safeMon)) {
+            if (this.pendingHandoffMon != safeMon)
+                ErrorLogger.Record("OverviewController._ShowForHandoff deferred while creating mon=" safeMon)
+            this.pendingHandoffMon := safeMon
             return false
+        }
+
+        inst := this._GetOrCreateInstance(safeMon, bounds, false)
+        if (!inst) {
+            if (!this.creatingMonitors.Has(safeMon) && this.pendingHandoffMon == safeMon)
+                this.pendingHandoffMon := 0
+            return false
+        }
+
+        if (this.pendingHandoffMon == safeMon)
+            this.pendingHandoffMon := 0
+
+        if (!this.dragSession.active || !this.isOpen) {
+            this._HideInstance(inst)
+            return false
+        }
 
         if (this.NeedsBoundsUpdate(inst.bounds, bounds)) {
             inst.gui.Show("NoActivate x" bounds.x " y" bounds.y " w" bounds.w " h" bounds.h)
@@ -366,6 +523,7 @@ class OverviewController {
         dragId := this.dragSession.dragId
         this.dragSession.active := false
         this.dragSession.waitingDrop := false
+        this.pendingHandoffMon := 0
         this.stateDirtyDuringDrag := false
         for m, inst in this.instances {
             if (inst && inst.HasOwnProp("visible") && inst.visible && inst.web)
@@ -380,6 +538,7 @@ class OverviewController {
         wasDirty := this.stateDirtyDuringDrag
         this.dragSession.active := false
         this.dragSession.waitingDrop := false
+        this.pendingHandoffMon := 0
         this.stateDirtyDuringDrag := false
 
         for m, inst in this.instances {
@@ -407,7 +566,7 @@ class OverviewController {
             return
         }
 
-        if !GetKeyState("LButton", "P") {
+        if !this._IsDragButtonDown() {
             if (!this.dragSession.waitingDrop) {
                 this.dragSession.waitingDrop := true
                 this.dragSession.dropTick := A_TickCount
@@ -433,21 +592,33 @@ class OverviewController {
 
         cx := 0, cy := 0
         this._ReadCursorPos(&cx, &cy)
-        m := TryGetMonitorAtPoint(cx, cy)
+        m := this._GetMonitorAtPoint(cx, cy)
         if (m > 0 && m != this.dragSession.hoverMon) {
+            if (this.creatingMonitors.Has(m)) {
+                this._ShowForHandoff(m)
+                return
+            }
+
             oldHoverMon := this.dragSession.hoverMon
             this._SendDragClear(oldHoverMon)
             if (oldHoverMon != this.dragSession.sourceMon && this.instances.Has(oldHoverMon))
                 this._HideInstance(this.instances[oldHoverMon])
 
-            this.dragSession.hoverMon := m
             this.dragSession.lastCx := cx
             this.dragSession.lastCy := cy
 
-            if (m != this.dragSession.sourceMon)
-                this._ShowForHandoff(m)
-            else
+            if (m != this.dragSession.sourceMon) {
+                if (this._ShowForHandoff(m)) {
+                    this.dragSession.hoverMon := m
+                } else if (this.pendingHandoffMon != m) {
+                    ; Failed (not deferred): record hoverMon so we do not retry an 8s timeout every tick.
+                    this.dragSession.hoverMon := m
+                }
+            } else {
+                this.pendingHandoffMon := 0
+                this.dragSession.hoverMon := m
                 this._SendDragSync(this.dragSession.sourceMon, cx, cy)
+            }
             return
         }
 
@@ -461,14 +632,14 @@ class OverviewController {
     }
 
     static Toggle() {
-        if (this.isOpen)
+        if (this.isOpen || this._openingCount > 0)
             this.Close()
         else
             this.Open()
     }
 
     static Open() {
-        if (this.isOpen)
+        if (this.isOpen || this._openingCount > 0)
             return
 
         if (LayerPeeker.IsActive())
@@ -491,6 +662,12 @@ class OverviewController {
     }
 
     static Close() {
+        this._closeGen += 1
+        this.pendingShowMon := 0
+        this.pendingHandoffMon := 0
+        if (this._pendingShowTimerFn) {
+            try SetTimer(this._pendingShowTimerFn, 0)
+        }
         if (this.dragSession.active)
             this._FinishDragWithoutRestore()
         if (!this.isOpen)
@@ -503,13 +680,19 @@ class OverviewController {
             try this.overlayGui.Hide()
         }
 
-        for h in PocketManager.pocketWindows {
-            PocketManager.UpdateBorder(h)
-        }
-        PinnedBorderManager.OnOverviewChanged(false)
+        this._RestoreBorders()
     }
 
     static Shutdown() {
+        this._lifecycleEpoch += 1
+        this.pendingShowMon := 0
+        this.pendingHandoffMon := 0
+        if (this._pendingShowTimerFn) {
+            try SetTimer(this._pendingShowTimerFn, 0)
+        }
+        if (this._warmTimerFn) {
+            try SetTimer(this._warmTimerFn, 0)
+        }
         this.Close()
         for _, inst in this.instances {
             if (inst && inst.hwnd) {
@@ -518,6 +701,9 @@ class OverviewController {
             }
         }
         this.instances := Map()
+        this.creatingMonitors := Map()
+        this.pendingShowMon := 0
+        this.pendingHandoffMon := 0
         this.overlayGui := 0
         this.webInstance := 0
     }

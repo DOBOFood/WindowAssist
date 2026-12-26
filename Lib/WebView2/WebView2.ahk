@@ -333,7 +333,8 @@ class WebView2 {
 		Fill() {
 			if !this.ptr
 				return
-			DllCall('user32\GetClientRect', 'ptr', this.ParentWindow, 'ptr', RECT := Buffer(16))
+			if !DllCall('user32\GetClientRect', 'ptr', this.ParentWindow, 'ptr', RECT := Buffer(16, 0), 'int')
+				return this
 			this.Bounds := RECT
 			return this
 		}
