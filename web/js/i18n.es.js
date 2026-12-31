@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Color del borde",
     "radialBorderColor_desc": "Color de las líneas de borde de sectores y centro",
     "radialAccentColor": "Color de acento",
-    "radialAccentColor_desc": "Color de resaltado para los sectores del escritorio actual y bajo el cursor"
+    "radialAccentColor_desc": "Color de resaltado para los sectores del escritorio actual y bajo el cursor",
+    "act_fullscreen_next": "Siguiente ventana a pantalla completa",
+    "act_fullscreen_next_desc": "Cambia a la siguiente ventana a pantalla completa en el escritorio actual",
+    "act_fullscreen_prev": "Ventana a pantalla completa anterior",
+    "act_fullscreen_prev_desc": "Cambia a la ventana a pantalla completa anterior en el escritorio actual",
+    "groupFullscreenSwitch": "Cambio de ventanas a pantalla completa",
+    "fullscreenEnabled": "Activar cambio de ventanas a pantalla completa",
+    "fullscreenEnabled_desc": "Los atajos fullscreen_next/fullscreen_prev alternan ventanas a pantalla completa en el escritorio actual. Al desactivarlo, los atajos quedan libres.",
+    "fullscreenIncludeMaximized": "Incluir ventanas maximizadas",
+    "fullscreenIncludeMaximized_desc": "Considerar también las ventanas maximizadas como candidatas, no solo las de pantalla completa sin bordes.",
+    "overviewLayoutSettingsTitle": "Tamaño y posición de Overview",
+    "overviewLayoutOpenBtn": "Ajustar tamaño y posición",
+    "overviewLayoutTitle": "Tamaño y posición de Overview",
+    "overviewLayoutWidth": "Ancho del contenedor",
+    "overviewLayoutWsSize": "Tamaño de los escritorios",
+    "overviewLayoutAppSize": "Tamaño de tarjetas de apps",
+    "overviewLayoutVertical": "Posición vertical",
+    "overviewLayoutDragHandle": "Arrastrar verticalmente",
+    "overviewLayoutReset": "Restablecer",
+    "overviewLayoutCancel": "Cancelar",
+    "overviewLayoutSave": "Guardar",
+    "overviewLayoutMonitor": "Monitor"
   }
 });

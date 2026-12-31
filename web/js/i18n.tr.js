@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Kenarlık Rengi",
     "radialBorderColor_desc": "Dilimler ve merkez için kenarlık çizgisi rengi",
     "radialAccentColor": "Vurgu Rengi",
-    "radialAccentColor_desc": "Üzerine gelinen ve geçerli çalışma alanı dilimleri için vurgu rengi"
+    "radialAccentColor_desc": "Üzerine gelinen ve geçerli çalışma alanı dilimleri için vurgu rengi",
+    "act_fullscreen_next": "Sonraki tam ekran pencere",
+    "act_fullscreen_next_desc": "Geçerli çalışma alanındaki sonraki tam ekran pencereye geçer",
+    "act_fullscreen_prev": "Önceki tam ekran pencere",
+    "act_fullscreen_prev_desc": "Geçerli çalışma alanındaki önceki tam ekran pencereye geçer",
+    "groupFullscreenSwitch": "Tam ekran pencere geçişi",
+    "fullscreenEnabled": "Tam ekran pencere geçişini etkinleştir",
+    "fullscreenEnabled_desc": "fullscreen_next/fullscreen_prev kısayolları geçerli çalışma alanındaki tam ekran pencereler arasında geçiş yapar. Kapalıyken kısayollar boşa çıkar.",
+    "fullscreenIncludeMaximized": "Ekranı kaplayan pencereleri dahil et",
+    "fullscreenIncludeMaximized_desc": "Yalnızca kenarlıksız tam ekran değil, ekranı kaplayan (maximized) pencereleri de aday olarak kabul et.",
+    "overviewLayoutSettingsTitle": "Overview Boyut ve Konum",
+    "overviewLayoutOpenBtn": "Boyut ve konumu ayarla",
+    "overviewLayoutTitle": "Overview Boyut ve Konum",
+    "overviewLayoutWidth": "Kapsayıcı genişliği",
+    "overviewLayoutWsSize": "Çalışma alanı kart boyutu",
+    "overviewLayoutAppSize": "Uygulama kart boyutu",
+    "overviewLayoutVertical": "Dikey konum",
+    "overviewLayoutDragHandle": "Dikey sürükle",
+    "overviewLayoutReset": "Sıfırla",
+    "overviewLayoutCancel": "İptal",
+    "overviewLayoutSave": "Kaydet",
+    "overviewLayoutMonitor": "Monitör"
   }
 });

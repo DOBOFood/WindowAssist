@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Rahmenfarbe",
     "radialBorderColor_desc": "Farbe der Trennlinien zwischen Sektoren und um die Mitte",
     "radialAccentColor": "Akzentfarbe",
-    "radialAccentColor_desc": "Hervorhebungsfarbe für den überfahrenen und den aktuellen Arbeitsbereich"
+    "radialAccentColor_desc": "Hervorhebungsfarbe für den überfahrenen und den aktuellen Arbeitsbereich",
+    "act_fullscreen_next": "Nächstes Vollbildfenster",
+    "act_fullscreen_next_desc": "Wechselt zum nächsten Vollbildfenster auf dem aktuellen Arbeitsbereich",
+    "act_fullscreen_prev": "Vorheriges Vollbildfenster",
+    "act_fullscreen_prev_desc": "Wechselt zum vorherigen Vollbildfenster auf dem aktuellen Arbeitsbereich",
+    "groupFullscreenSwitch": "Vollbildfenster-Umschaltung",
+    "fullscreenEnabled": "Vollbildfenster-Umschaltung aktivieren",
+    "fullscreenEnabled_desc": "Die Hotkeys fullscreen_next/fullscreen_prev wechseln Vollbildfenster auf dem aktuellen Arbeitsbereich. Wenn deaktiviert, sind die Kürzel frei.",
+    "fullscreenIncludeMaximized": "Maximierte Fenster einbeziehen",
+    "fullscreenIncludeMaximized_desc": "Auch maximierte Fenster als Kandidaten behandeln, nicht nur rahmenlose Vollbildfenster.",
+    "overviewLayoutSettingsTitle": "Größe & Position von Overview",
+    "overviewLayoutOpenBtn": "Größe & Position anpassen",
+    "overviewLayoutTitle": "Größe & Position von Overview",
+    "overviewLayoutWidth": "Containerbreite",
+    "overviewLayoutWsSize": "Größe der Arbeitsbereichskarten",
+    "overviewLayoutAppSize": "Größe der App-Karten",
+    "overviewLayoutVertical": "Vertikale Position",
+    "overviewLayoutDragHandle": "Vertikal ziehen",
+    "overviewLayoutReset": "Zurücksetzen",
+    "overviewLayoutCancel": "Abbrechen",
+    "overviewLayoutSave": "Speichern",
+    "overviewLayoutMonitor": "Monitor"
   }
 });

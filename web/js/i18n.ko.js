@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "테두리 색상",
     "radialBorderColor_desc": "섹터와 중앙 테두리 선 색상",
     "radialAccentColor": "강조 색상",
-    "radialAccentColor_desc": "커서 아래 섹터와 현재 작업 공간의 강조 색상"
+    "radialAccentColor_desc": "커서 아래 섹터와 현재 작업 공간의 강조 색상",
+    "act_fullscreen_next": "다음 전체 화면 창",
+    "act_fullscreen_next_desc": "현재 작업 공간의 다음 전체 화면 창으로 전환합니다",
+    "act_fullscreen_prev": "이전 전체 화면 창",
+    "act_fullscreen_prev_desc": "현재 작업 공간의 이전 전체 화면 창으로 전환합니다",
+    "groupFullscreenSwitch": "전체 화면 창 전환",
+    "fullscreenEnabled": "전체 화면 창 전환 사용",
+    "fullscreenEnabled_desc": "fullscreen_next/fullscreen_prev 단축키로 현재 작업 공간의 전체 화면 창을 전환합니다. 끄면 단축키가 해제됩니다.",
+    "fullscreenIncludeMaximized": "최대화 창 포함",
+    "fullscreenIncludeMaximized_desc": "테두리 없는 전체 화면뿐만 아니라 최대화된 창도 후보에 포함합니다.",
+    "overviewLayoutSettingsTitle": "Overview 크기 및 위치",
+    "overviewLayoutOpenBtn": "크기 및 위치 조정",
+    "overviewLayoutTitle": "Overview 크기 및 위치",
+    "overviewLayoutWidth": "컨테이너 너비",
+    "overviewLayoutWsSize": "작업 공간 카드 크기",
+    "overviewLayoutAppSize": "앱 카드 크기",
+    "overviewLayoutVertical": "수직 위치",
+    "overviewLayoutDragHandle": "세로로 드래그",
+    "overviewLayoutReset": "초기화",
+    "overviewLayoutCancel": "취소",
+    "overviewLayoutSave": "저장",
+    "overviewLayoutMonitor": "모니터"
   }
 });

@@ -5,8 +5,13 @@ class WebViewManager {
     static sharedEnv := 0
     static sharedEnvPromise := 0
     static _sharedEnvState := 0
-    static envTimeoutMs := 8000
-    static controllerTimeoutMs := 8000
+    static _creatingCount := 0
+    static _msgQueue := []
+    static _drainTimerFn := 0
+    static envTimeoutMs := 15000
+    static controllerTimeoutMs := 12000
+
+    static IsCreating() => (this._creatingCount > 0)
 
     /**
      * Initializes or retrieves the shared WebView2 environment across all application windows.
@@ -92,6 +97,7 @@ class WebViewManager {
             DirCreate(userDataDir)
 
         wvc := 0
+        this._creatingCount += 1
         try {
             try {
                 env := this.GetSharedEnv()
@@ -117,7 +123,7 @@ class WebViewManager {
                 wvc := ctrlPromise.await(this.controllerTimeoutMs)
             } catch as awaitErr {
                 lateState.timedOut := true
-                if (awaitErr is TimeoutError)
+                if (awaitErr is TimeoutError && this.instances.Count == 0)
                     this.sharedEnv := 0
                 throw awaitErr
             }
@@ -176,6 +182,8 @@ class WebViewManager {
                 MsgBox(msg, "WindowAssist Error", 0x10)
             }
             return 0
+        } finally {
+            this._creatingCount := Max(0, this._creatingCount - 1)
         }
     }
 
@@ -284,8 +292,22 @@ class WebViewManager {
                 if (data is String) {
                     try data := JSON.Load(data)
                 }
-                if (data is Map)
-                    callback(data)
+                if (data is Map) {
+                    this._msgQueue.Push({ cb: callback, data: data })
+                    if (!this._drainTimerFn)
+                        this._drainTimerFn := ObjBindMethod(this, "_DrainMsgQueue")
+                    SetTimer(this._drainTimerFn, -1)
+                }
+            }
+        }
+    }
+
+    static _DrainMsgQueue() {
+        while (this._msgQueue.Length > 0) {
+            item := this._msgQueue.RemoveAt(1)
+            try {
+                cb := item.cb
+                cb(item.data)
             }
         }
     }

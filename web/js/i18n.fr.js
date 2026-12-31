@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Couleur de bordure",
     "radialBorderColor_desc": "Couleur des lignes de bordure des secteurs et du centre",
     "radialAccentColor": "Couleur d'accent",
-    "radialAccentColor_desc": "Couleur de surbrillance pour le bureau survolé et le bureau actuel"
+    "radialAccentColor_desc": "Couleur de surbrillance pour le bureau survolé et le bureau actuel",
+    "act_fullscreen_next": "Fenêtre plein écran suivante",
+    "act_fullscreen_next_desc": "Bascule vers la fenêtre plein écran suivante sur le bureau actuel",
+    "act_fullscreen_prev": "Fenêtre plein écran précédente",
+    "act_fullscreen_prev_desc": "Bascule vers la fenêtre plein écran précédente sur le bureau actuel",
+    "groupFullscreenSwitch": "Basculement des fenêtres plein écran",
+    "fullscreenEnabled": "Activer le basculement plein écran",
+    "fullscreenEnabled_desc": "Les raccourcis fullscreen_next/fullscreen_prev parcourent les fenêtres plein écran du bureau actuel. Désactivé, leurs raccourcis sont libérés.",
+    "fullscreenIncludeMaximized": "Inclure les fenêtres agrandies",
+    "fullscreenIncludeMaximized_desc": "Considérer aussi les fenêtres agrandies comme candidates, pas uniquement le plein écran sans bordure.",
+    "overviewLayoutSettingsTitle": "Taille et position d’Overview",
+    "overviewLayoutOpenBtn": "Ajuster taille et position",
+    "overviewLayoutTitle": "Taille et position d’Overview",
+    "overviewLayoutWidth": "Largeur du conteneur",
+    "overviewLayoutWsSize": "Taille des bureaux",
+    "overviewLayoutAppSize": "Taille des cartes d’apps",
+    "overviewLayoutVertical": "Position verticale",
+    "overviewLayoutDragHandle": "Glisser verticalement",
+    "overviewLayoutReset": "Réinitialiser",
+    "overviewLayoutCancel": "Annuler",
+    "overviewLayoutSave": "Enregistrer",
+    "overviewLayoutMonitor": "Écran"
   }
 });

@@ -196,6 +196,8 @@ const HOTKEY_ACTIONS = [
   { key: "window_resize_shorter", group: "window", i18nTitle: "act_window_resize_shorter", i18nDesc: "act_window_resize_shorter_desc" },
   { key: "layer_peeker", group: "window", i18nTitle: "act_layer_peeker", i18nDesc: "act_layer_peeker_desc" },
   { key: "legacy_peeker", group: "window", i18nTitle: "act_legacy_peeker", i18nDesc: "act_legacy_peeker_desc" },
+  { key: "fullscreen_next", group: "window", i18nTitle: "act_fullscreen_next", i18nDesc: "act_fullscreen_next_desc" },
+  { key: "fullscreen_prev", group: "window", i18nTitle: "act_fullscreen_prev", i18nDesc: "act_fullscreen_prev_desc" },
   { key: "window_mouse_modifier", group: "window", i18nTitle: "act_window_mouse_modifier", i18nDesc: "act_window_mouse_modifier_desc" },
 
   // System
@@ -229,13 +231,94 @@ function setPropertyByPath(obj, path, value) {
 }
 
 function sendToAhk(action, payload) {
-  if (action !== "SETTINGS_READY" && action !== "START_KEY_RECORDING" && action !== "STOP_KEY_RECORDING" && action !== "PREVIEW_OSD" && action !== "PREVIEW_PINNED_BORDER" && action !== "CLEAR_PINNED_BORDER_PREVIEW") {
+  if (action !== "SETTINGS_READY" && action !== "START_KEY_RECORDING" && action !== "STOP_KEY_RECORDING" && action !== "PREVIEW_OSD" && action !== "PREVIEW_PINNED_BORDER" && action !== "CLEAR_PINNED_BORDER_PREVIEW" && action !== "OPEN_OVERVIEW_LAYOUT_EDITOR") {
     setSavingStatus(true);
     setTimeout(() => setSavingStatus(false), 250);
   }
   if (window.ahk && window.ahk.send) {
     window.ahk.send(Object.assign({ action: action }, payload));
   }
+}
+
+let monitorsInfo = [];
+let selectedOverviewMonitor = 1;
+
+function getOverviewLayoutForMonitor(monIdx) {
+  const ov = getPropertyByPath(currentConfig, "appearance.overview") || {};
+  const base = {
+    containerWidthPercent: clampOverviewLayoutVal(ov.containerWidthPercent, 35, 96, 70),
+    workspaceCardMinWidth: clampOverviewLayoutVal(ov.workspaceCardMinWidth, 120, 480, 240),
+    appCardSize: clampOverviewLayoutVal(ov.appCardSize, 44, 160, 76),
+    verticalPosition: clampOverviewLayoutVal(ov.verticalPosition, 0, 100, 50)
+  };
+  const byMon = (ov.layoutByMonitor && typeof ov.layoutByMonitor === "object" && !Array.isArray(ov.layoutByMonitor))
+    ? ov.layoutByMonitor
+    : null;
+  const monKey = String(Math.max(1, parseInt(monIdx, 10) || 1));
+  const entry = byMon ? byMon[monKey] : null;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return base;
+  }
+  return {
+    containerWidthPercent: clampOverviewLayoutVal(entry.containerWidthPercent, 35, 96, base.containerWidthPercent),
+    workspaceCardMinWidth: clampOverviewLayoutVal(entry.workspaceCardMinWidth, 120, 480, base.workspaceCardMinWidth),
+    appCardSize: clampOverviewLayoutVal(entry.appCardSize, 44, 160, base.appCardSize),
+    verticalPosition: clampOverviewLayoutVal(entry.verticalPosition, 0, 100, base.verticalPosition)
+  };
+}
+
+function renderOverviewMonitorSelect() {
+  const sel = document.getElementById("overview_layout_monitor");
+  if (!sel) return;
+  if (!Array.isArray(monitorsInfo) || monitorsInfo.length <= 1) {
+    sel.style.display = "none";
+    sel.innerHTML = "";
+    if (Array.isArray(monitorsInfo) && monitorsInfo.length === 1) {
+      selectedOverviewMonitor = Number(monitorsInfo[0].index) || 1;
+    }
+    return;
+  }
+  const hasSelected = monitorsInfo.some(m => Number(m.index) === Number(selectedOverviewMonitor));
+  if (!hasSelected) {
+    const primary = monitorsInfo.find(m => m.isPrimary) || monitorsInfo[0];
+    selectedOverviewMonitor = Number(primary.index) || 1;
+  }
+  sel.innerHTML = "";
+  monitorsInfo.forEach(m => {
+    const idx = Number(m.index) || 1;
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${t("overviewLayoutMonitor")} ${idx} · ${m.width}×${m.height}`;
+    if (idx === Number(selectedOverviewMonitor)) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  sel.style.display = "";
+}
+
+function onOverviewLayoutMonitorChange(val) {
+  const idx = parseInt(val, 10);
+  if (!Number.isFinite(idx) || idx < 1) return;
+  selectedOverviewMonitor = idx;
+  updateOverviewLayoutSummary();
+}
+
+function openOverviewLayoutEditor() {
+  sendToAhk("OPEN_OVERVIEW_LAYOUT_EDITOR", { monitor: selectedOverviewMonitor });
+}
+
+function clampOverviewLayoutVal(val, min, max, fallback) {
+  if (val === null || val === undefined || typeof val === "object" || typeof val === "boolean") return fallback;
+  if (typeof val === "string" && val.trim() === "") return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function updateOverviewLayoutSummary() {
+  const el = document.getElementById("overview_layout_summary");
+  if (!el) return;
+  const layout = getOverviewLayoutForMonitor(selectedOverviewMonitor);
+  el.textContent = `${layout.containerWidthPercent}% · ${layout.workspaceCardMinWidth}px · ${layout.appCardSize}px · ${layout.verticalPosition}%`;
 }
 
 function setSavingStatus(isSaving) {
@@ -357,6 +440,7 @@ function setLanguage(lang, persist = true) {
   });
 
   updatePageTitle();
+  renderOverviewMonitorSelect();
   renderPrimaryModifierBar();
   renderHotkeysList();
   if (persist) sendToAhk("SET_SETTING", { key: "language", value: lang });
@@ -472,6 +556,16 @@ function syncFormValues() {
   }
   updatePeekerControlsState();
 
+  const elFsEnabled = document.getElementById("gen_fs_enabled");
+  if (elFsEnabled) {
+    elFsEnabled.checked = isFullscreenSwitchEnabled();
+  }
+  const elFsIncludeMaximized = document.getElementById("gen_fs_includeMaximized");
+  if (elFsIncludeMaximized) {
+    elFsIncludeMaximized.checked = !!getPropertyByPath(currentConfig, "general.fullscreenSwitch.includeMaximized");
+  }
+  updateFullscreenSwitchControlsState();
+
   const elSettingsTheme = document.getElementById("app_settingsTheme");
   if (elSettingsTheme) {
     const themeVal = getPropertyByPath(currentConfig, "appearance.settingsTheme");
@@ -494,6 +588,7 @@ function syncFormValues() {
     const ovOp = getPropertyByPath(currentConfig, "appearance.overview.backgroundOpacity");
     elOvBgOpacity.value = (ovOp !== undefined) ? ovOp : 50;
   }
+  updateOverviewLayoutSummary();
 
   syncColorControl("appearance.radialMenu.backgroundColor", "col_radial_bgColor", "text_radial_bgColor", "box_radial_bgColor", "#1A1A1A");
   syncColorControl("appearance.radialMenu.textColor", "col_radial_textColor", "text_radial_textColor", "box_radial_textColor", "#FFFFFF");
@@ -593,6 +688,25 @@ function onPocketEnabledChange(checked) {
 function updatePocketControlsState() {
   const enabled = isPocketEnabled();
   for (const rowId of ["row_col_pocketTheme", "row_col_pocketWindowBorder", "row_app_pocketBorderWidth"]) {
+    const row = document.getElementById(rowId);
+    if (row) row.classList.toggle("is-disabled", !enabled);
+  }
+}
+
+function isFullscreenSwitchEnabled() {
+  const val = getPropertyByPath(currentConfig, "general.fullscreenSwitch.enabled");
+  return (val === undefined) ? true : !!val;
+}
+
+function onFullscreenSwitchEnabledChange(checked) {
+  updateSetting("general.fullscreenSwitch.enabled", !!checked);
+  updateFullscreenSwitchControlsState();
+  renderHotkeysList();
+}
+
+function updateFullscreenSwitchControlsState() {
+  const enabled = isFullscreenSwitchEnabled();
+  for (const rowId of ["row_fs_includeMaximized"]) {
     const row = document.getElementById(rowId);
     if (row) row.classList.toggle("is-disabled", !enabled);
   }
@@ -1474,11 +1588,15 @@ function expandComboSideVariants(combo) {
 function findHotkeyConflicts(binds) {
   const byVariant = new Map();
   const pocketDisabled = !isPocketEnabled();
+  const fsDisabled = !isFullscreenSwitchEnabled();
   const peekerMode = getPeekerMode();
   const peekerClickMode = !!getPropertyByPath(currentConfig, "general.peeker.activateByModifierClick");
   for (const actionKey in binds) {
     if (actionKey === "__PRIMARY_MODIFIER__") continue;
     if (pocketDisabled && (actionKey === "pocket_toggle_window" || actionKey === "pocket_cycle" || actionKey === "pocket_summon")) {
+      continue;
+    }
+    if (fsDisabled && (actionKey === "fullscreen_next" || actionKey === "fullscreen_prev")) {
       continue;
     }
     if (actionKey === "layer_peeker" && (peekerMode === "legacy" || peekerClickMode)) {
@@ -1532,8 +1650,10 @@ function renderHotkeysList() {
   };
 
   const pocketDisabled = !isPocketEnabled();
+  const fsDisabled = !isFullscreenSwitchEnabled();
   HOTKEY_ACTIONS.forEach(act => {
     if (pocketDisabled && act.group === "pocket") return;
+    if (fsDisabled && (act.key === "fullscreen_next" || act.key === "fullscreen_prev")) return;
     const title = t(act.i18nTitle, act.param ? { n: act.param } : null);
     const desc = t(act.i18nDesc, act.param ? { n: act.param } : null);
     const rawAssigned = binds[act.key];
@@ -2345,6 +2465,18 @@ function handleAhkMessage(msg) {
   if (msg.action === "RUNNING_APPS_LIST" && Array.isArray(msg.apps)) {
     runningAppsCache = msg.apps;
     renderRunningAppsSelect();
+  }
+  if (msg.action === "MONITORS_INFO" && Array.isArray(msg.monitors)) {
+    monitorsInfo = msg.monitors;
+    const activeMon = Number(msg.activeMonitor);
+    if (Number.isFinite(activeMon) && activeMon >= 1 && monitorsInfo.some(m => Number(m.index) === activeMon)) {
+      selectedOverviewMonitor = activeMon;
+    } else if (!monitorsInfo.some(m => Number(m.index) === Number(selectedOverviewMonitor))) {
+      const primary = monitorsInfo.find(m => m.isPrimary) || monitorsInfo[0];
+      selectedOverviewMonitor = primary ? (Number(primary.index) || 1) : 1;
+    }
+    renderOverviewMonitorSelect();
+    updateOverviewLayoutSummary();
   }
   if (msg.action === "LOAD_CONFIG" && msg.config) {
     currentConfig = normalizeConfigState(deepMerge(window.DEFAULT_CONFIG || {}, msg.config));

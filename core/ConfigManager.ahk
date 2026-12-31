@@ -75,6 +75,8 @@ class ConfigManager {
                         "workspace_move_9", ["LAlt + Shift + 9"],
                         "workspace_next", ["LAlt + X", "LAlt + WheelDown"],
                         "workspace_prev", ["LAlt + Z", "LAlt + WheelUp"],
+                        "fullscreen_next", ["LAlt + G"],
+                        "fullscreen_prev", ["LAlt + B"],
                         "workspace_switch_1", ["LAlt + 1"],
                         "workspace_switch_2", ["LAlt + 2"],
                         "workspace_switch_3", ["LAlt + 3"],
@@ -129,6 +131,10 @@ class ConfigManager {
                     "hoverAutoSelect", false,
                     "activateByModifierClick", false
                 ),
+                "fullscreenSwitch", Map(
+                    "enabled", true,
+                    "includeMaximized", false
+                ),
                 "radialMenu", Map(
                     "deadzonePx", 28,
                     "radiusPx", 132,
@@ -152,7 +158,12 @@ class ConfigManager {
                     "design", "default",
                     "cornerRadius", 12,
                     "backgroundColor", "#000000",
-                    "backgroundOpacity", 50
+                    "backgroundOpacity", 50,
+                    "containerWidthPercent", 70,
+                    "workspaceCardMinWidth", 240,
+                    "appCardSize", 76,
+                    "verticalPosition", 50,
+                    "layoutByMonitor", Map()
                 ),
                 "osd", Map(
                     "backgroundColor", "#1A1A1A",
@@ -207,6 +218,11 @@ class ConfigManager {
                     this.configData := this._MergeMaps(defaultConfig, loaded)
                     this._RepairArrayFields(this.configData)
                     this._NormalizeActiveProfile(this.configData)
+                    if (this.configData.Has("general") && (this.configData["general"] is Map)
+                        && this.configData["general"].Has("fullscreenSwitch") && (this.configData["general"]["fullscreenSwitch"] is Map)
+                        && this.configData["general"]["fullscreenSwitch"].Has("showOsd")) {
+                        this.configData["general"]["fullscreenSwitch"].Delete("showOsd")
+                    }
                     ; Rewrite the file once so the migrated layout is what the user
                     ; (and future migrations) actually see.
                     if (migrated)
@@ -285,11 +301,104 @@ class ConfigManager {
 
     static _ClampInt(val, minVal, maxVal, fallback) {
         try {
-            n := Integer(val)
+            if IsObject(val)
+                return fallback
+            if (val is String) {
+                trimmed := Trim(val)
+                if (trimmed == "" || !IsNumber(trimmed))
+                    return fallback
+                n := Round(Number(trimmed))
+            } else if IsNumber(val) {
+                n := Round(Number(val))
+            } else {
+                return fallback
+            }
         } catch {
             return fallback
         }
         return Min(maxVal, Max(minVal, n))
+    }
+
+    static NormalizeOverviewLayout(raw, fallback := 0) {
+        srcMap := (raw is Map) ? raw : Map()
+        fb := (fallback is Map) ? fallback : Map()
+        defW := this._ClampInt(fb.Has("containerWidthPercent") ? fb["containerWidthPercent"] : "", 35, 96, 70)
+        defWs := this._ClampInt(fb.Has("workspaceCardMinWidth") ? fb["workspaceCardMinWidth"] : "", 120, 480, 240)
+        defApp := this._ClampInt(fb.Has("appCardSize") ? fb["appCardSize"] : "", 44, 160, 76)
+        defPos := this._ClampInt(fb.Has("verticalPosition") ? fb["verticalPosition"] : "", 0, 100, 50)
+        return Map(
+            "containerWidthPercent", this._ClampInt(srcMap.Has("containerWidthPercent") ? srcMap["containerWidthPercent"] : "", 35, 96, defW),
+            "workspaceCardMinWidth", this._ClampInt(srcMap.Has("workspaceCardMinWidth") ? srcMap["workspaceCardMinWidth"] : "", 120, 480, defWs),
+            "appCardSize", this._ClampInt(srcMap.Has("appCardSize") ? srcMap["appCardSize"] : "", 44, 160, defApp),
+            "verticalPosition", this._ClampInt(srcMap.Has("verticalPosition") ? srcMap["verticalPosition"] : "", 0, 100, defPos)
+        )
+    }
+
+    static _CloneOverviewBase(overviewCfg := 0) {
+        rawOv := (overviewCfg is Map) ? overviewCfg : this.Get("appearance.overview", Map())
+        ov := (rawOv is Map) ? rawOv.Clone() : Map()
+        if (!ov.Has("design"))
+            ov["design"] := "default"
+        if (!ov.Has("cornerRadius"))
+            ov["cornerRadius"] := 12
+        if (!ov.Has("backgroundColor"))
+            ov["backgroundColor"] := "#000000"
+        if (!ov.Has("backgroundOpacity"))
+            ov["backgroundOpacity"] := 50
+        baseLayout := this.NormalizeOverviewLayout(ov)
+        for lk, lv in baseLayout
+            ov[lk] := lv
+        byMon := Map()
+        if (ov.Has("layoutByMonitor") && ov["layoutByMonitor"] is Map) {
+            for mk, mv in ov["layoutByMonitor"] {
+                if (mv is Map)
+                    byMon[String(mk)] := mv.Clone()
+            }
+        }
+        ov["layoutByMonitor"] := byMon
+        return ov
+    }
+
+    static GetOverviewLayoutForMonitor(monIdx, overviewCfg := 0) {
+        rawOv := (overviewCfg is Map) ? overviewCfg : this.Get("appearance.overview", Map())
+        ov := (rawOv is Map) ? rawOv : Map()
+        baseLayout := this.NormalizeOverviewLayout(ov)
+        if (!ov.Has("layoutByMonitor") || !(ov["layoutByMonitor"] is Map))
+            return baseLayout
+        byMon := ov["layoutByMonitor"]
+        monKey := String(Integer(monIdx))
+        if (byMon.Has(monKey) && byMon[monKey] is Map)
+            return this.NormalizeOverviewLayout(byMon[monKey], baseLayout)
+        numKey := Integer(monIdx)
+        if (byMon.Has(numKey) && byMon[numKey] is Map)
+            return this.NormalizeOverviewLayout(byMon[numKey], baseLayout)
+        return baseLayout
+    }
+
+    static SetOverviewLayoutForMonitor(monIdx, layoutMap) {
+        safeMon := Max(1, Integer(monIdx))
+        ov := this._CloneOverviewBase()
+        baseLayout := this.NormalizeOverviewLayout(ov)
+        monKey := String(safeMon)
+        existing := ov["layoutByMonitor"].Has(monKey) && (ov["layoutByMonitor"][monKey] is Map)
+            ? this.NormalizeOverviewLayout(ov["layoutByMonitor"][monKey], baseLayout)
+            : baseLayout
+        ov["layoutByMonitor"][monKey] := this.NormalizeOverviewLayout(layoutMap, existing)
+        this.Set("appearance.overview", ov)
+    }
+
+    static SetOverviewLayoutsByMonitor(draftsMap) {
+        if !(draftsMap is Map) || draftsMap.Count == 0
+            return
+        ov := this._CloneOverviewBase()
+        baseLayout := this.NormalizeOverviewLayout(ov)
+        for mk, mv in draftsMap {
+            if !IsNumber(mk) || !(mv is Map)
+                continue
+            safeMon := Max(1, Integer(mk))
+            ov["layoutByMonitor"][String(safeMon)] := this.NormalizeOverviewLayout(mv, baseLayout)
+        }
+        this.Set("appearance.overview", ov)
     }
 
     static _NormalizeHex(hex, fallback := "#1A1A1A") {

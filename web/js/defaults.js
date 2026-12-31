@@ -23,10 +23,15 @@ const DEFAULT_CONFIG = {
       "textColor": "#FFFFFF"
     },
     "overview": {
+      "appCardSize": 76,
       "backgroundColor": "#000000",
       "backgroundOpacity": 50,
+      "containerWidthPercent": 70,
       "cornerRadius": 12,
-      "design": "default"
+      "design": "default",
+      "layoutByMonitor": {},
+      "verticalPosition": 50,
+      "workspaceCardMinWidth": 240
     },
     "pinnedBorder": {
       "color": "#0078D7",
@@ -52,6 +57,10 @@ const DEFAULT_CONFIG = {
     },
     "autostart": {
       "enabled": 0
+    },
+    "fullscreenSwitch": {
+      "enabled": 1,
+      "includeMaximized": 0
     },
     "osd": {
       "fontSize": 13,
@@ -102,6 +111,12 @@ const DEFAULT_CONFIG = {
       "default": {
         "alt_tab": [
           "Alt + Tab"
+        ],
+        "fullscreen_next": [
+          "LAlt + G"
+        ],
+        "fullscreen_prev": [
+          "LAlt + B"
         ],
         "layer_peeker": [
           "Alt + Ctrl"

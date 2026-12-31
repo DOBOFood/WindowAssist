@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Cor da borda",
     "radialBorderColor_desc": "Cor das linhas de borda dos setores e do centro",
     "radialAccentColor": "Cor de destaque",
-    "radialAccentColor_desc": "Cor de realce para o setor da área de trabalho atual e o que está sob o cursor"
+    "radialAccentColor_desc": "Cor de realce para o setor da área de trabalho atual e o que está sob o cursor",
+    "act_fullscreen_next": "Próxima janela em tela cheia",
+    "act_fullscreen_next_desc": "Alterna para a próxima janela em tela cheia na área de trabalho atual",
+    "act_fullscreen_prev": "Janela em tela cheia anterior",
+    "act_fullscreen_prev_desc": "Alterna para a janela em tela cheia anterior na área de trabalho atual",
+    "groupFullscreenSwitch": "Alternância de janelas em tela cheia",
+    "fullscreenEnabled": "Ativar alternância de tela cheia",
+    "fullscreenEnabled_desc": "Os atalhos fullscreen_next/fullscreen_prev alternam janelas em tela cheia na área de trabalho atual. Quando desativado, os atalhos são liberados.",
+    "fullscreenIncludeMaximized": "Incluir janelas maximizadas",
+    "fullscreenIncludeMaximized_desc": "Também considerar janelas maximizadas como candidatas, não apenas tela cheia sem bordas.",
+    "overviewLayoutSettingsTitle": "Tamanho e posição do Overview",
+    "overviewLayoutOpenBtn": "Ajustar tamanho e posição",
+    "overviewLayoutTitle": "Tamanho e posição do Overview",
+    "overviewLayoutWidth": "Largura do contêiner",
+    "overviewLayoutWsSize": "Tamanho das áreas de trabalho",
+    "overviewLayoutAppSize": "Tamanho dos cartões de apps",
+    "overviewLayoutVertical": "Posição vertical",
+    "overviewLayoutDragHandle": "Arraste verticalmente",
+    "overviewLayoutReset": "Redefinir",
+    "overviewLayoutCancel": "Cancelar",
+    "overviewLayoutSave": "Salvar",
+    "overviewLayoutMonitor": "Monitor"
   }
 });

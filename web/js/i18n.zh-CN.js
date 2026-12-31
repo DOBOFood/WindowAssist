@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "边框颜色",
     "radialBorderColor_desc": "扇区和中心的分隔线颜色",
     "radialAccentColor": "强调色",
-    "radialAccentColor_desc": "悬停扇区和当前工作区的突出显示颜色"
+    "radialAccentColor_desc": "悬停扇区和当前工作区的突出显示颜色",
+    "act_fullscreen_next": "下一个全屏窗口",
+    "act_fullscreen_next_desc": "切换到当前工作区的下一个全屏窗口",
+    "act_fullscreen_prev": "上一个全屏窗口",
+    "act_fullscreen_prev_desc": "切换到当前工作区的上一个全屏窗口",
+    "groupFullscreenSwitch": "全屏窗口切换",
+    "fullscreenEnabled": "启用全屏窗口切换",
+    "fullscreenEnabled_desc": "使用 fullscreen_next/fullscreen_prev 快捷键切换当前工作区的全屏窗口。关闭后，其快捷键将被释放。",
+    "fullscreenIncludeMaximized": "包含最大化窗口",
+    "fullscreenIncludeMaximized_desc": "除无边框全屏窗口外，也将最大化窗口作为候选。",
+    "overviewLayoutSettingsTitle": "Overview 尺寸与位置",
+    "overviewLayoutOpenBtn": "调整尺寸与位置",
+    "overviewLayoutTitle": "Overview 尺寸与位置",
+    "overviewLayoutWidth": "容器宽度",
+    "overviewLayoutWsSize": "工作区卡片大小",
+    "overviewLayoutAppSize": "应用卡片大小",
+    "overviewLayoutVertical": "垂直位置",
+    "overviewLayoutDragHandle": "上下拖动",
+    "overviewLayoutReset": "重置",
+    "overviewLayoutCancel": "取消",
+    "overviewLayoutSave": "保存",
+    "overviewLayoutMonitor": "显示器"
   }
 });

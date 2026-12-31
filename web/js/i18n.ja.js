@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "枠線の色",
     "radialBorderColor_desc": "セクターと中央の境界線の色",
     "radialAccentColor": "アクセントカラー",
-    "radialAccentColor_desc": "ホバー中のセクターと現在のデスクトップの強調色"
+    "radialAccentColor_desc": "ホバー中のセクターと現在のデスクトップの強調色",
+    "act_fullscreen_next": "次の全画面ウィンドウ",
+    "act_fullscreen_next_desc": "現在のワークスペースで次の全画面ウィンドウに切り替えます",
+    "act_fullscreen_prev": "前の全画面ウィンドウ",
+    "act_fullscreen_prev_desc": "現在のワークスペースで前の全画面ウィンドウに切り替えます",
+    "groupFullscreenSwitch": "全画面ウィンドウの切り替え",
+    "fullscreenEnabled": "全画面ウィンドウの切り替えを有効にする",
+    "fullscreenEnabled_desc": "fullscreen_next/fullscreen_prev のホットキーで現在のワークスペースの全画面ウィンドウを切り替えます。無効にするとショートカットが解放されます。",
+    "fullscreenIncludeMaximized": "最大化されたウィンドウを含める",
+    "fullscreenIncludeMaximized_desc": "ボーダレス全画面だけでなく、最大化されたウィンドウも候補に含めます。",
+    "overviewLayoutSettingsTitle": "Overview のサイズと位置",
+    "overviewLayoutOpenBtn": "サイズと位置を調整",
+    "overviewLayoutTitle": "Overview のサイズと位置",
+    "overviewLayoutWidth": "コンテナ幅",
+    "overviewLayoutWsSize": "ワークスペースカードのサイズ",
+    "overviewLayoutAppSize": "アプリカードのサイズ",
+    "overviewLayoutVertical": "垂直位置",
+    "overviewLayoutDragHandle": "上下にドラッグ",
+    "overviewLayoutReset": "リセット",
+    "overviewLayoutCancel": "キャンセル",
+    "overviewLayoutSave": "保存",
+    "overviewLayoutMonitor": "モニター"
   }
 });

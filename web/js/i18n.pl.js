@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Kolor obramowania",
     "radialBorderColor_desc": "Kolor linii granic sektorów i środka",
     "radialAccentColor": "Kolor akcentu",
-    "radialAccentColor_desc": "Kolor podświetlenia sektora pod kursorem i bieżącego pulpitu"
+    "radialAccentColor_desc": "Kolor podświetlenia sektora pod kursorem i bieżącego pulpitu",
+    "act_fullscreen_next": "Następne okno pełnoekranowe",
+    "act_fullscreen_next_desc": "Przełącza na następne okno pełnoekranowe na bieżącym pulpicie",
+    "act_fullscreen_prev": "Poprzednie okno pełnoekranowe",
+    "act_fullscreen_prev_desc": "Przełącza na poprzednie okno pełnoekranowe na bieżącym pulpicie",
+    "groupFullscreenSwitch": "Przełączanie okien pełnoekranowych",
+    "fullscreenEnabled": "Włącz przełączanie okien pełnoekranowych",
+    "fullscreenEnabled_desc": "Skróty fullscreen_next/fullscreen_prev przełączają okna pełnoekranowe na bieżącym pulpicie. Po wyłączeniu skróty są zwalniane.",
+    "fullscreenIncludeMaximized": "Uwzględniaj zmaksymalizowane okna",
+    "fullscreenIncludeMaximized_desc": "Traktuj także zmaksymalizowane okna jako kandydatów, nie tylko pełnoekranowe bez ramek.",
+    "overviewLayoutSettingsTitle": "Rozmiar i położenie Overview",
+    "overviewLayoutOpenBtn": "Dostosuj rozmiar i położenie",
+    "overviewLayoutTitle": "Rozmiar i położenie Overview",
+    "overviewLayoutWidth": "Szerokość kontenera",
+    "overviewLayoutWsSize": "Rozmiar kart pulpitów",
+    "overviewLayoutAppSize": "Rozmiar kart aplikacji",
+    "overviewLayoutVertical": "Położenie pionowe",
+    "overviewLayoutDragHandle": "Przeciągnij w pionie",
+    "overviewLayoutReset": "Resetuj",
+    "overviewLayoutCancel": "Anuluj",
+    "overviewLayoutSave": "Zapisz",
+    "overviewLayoutMonitor": "Monitor"
   }
 });

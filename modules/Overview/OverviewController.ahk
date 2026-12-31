@@ -13,6 +13,7 @@ class OverviewController {
     static _closeGen := 0
     static _openingCount := 0
     static _pendingShowTimerFn := 0
+    static _pendingShowRetries := 0
     static dragSession := {
         active: false,
         dragId: 0,
@@ -31,7 +32,34 @@ class OverviewController {
     static nextDragId := 0
     static stateDirtyDuringDrag := false
     static _dragPollFn := 0
+    static layoutEditMode := false
+    static layoutEditReturnToSettings := false
+    static layoutEditInitialPushPending := false
+    static layoutEditSessionId := 0
+    static layoutEditDrafts := Map()
     static _warmTimerFn := 0
+
+    static GetMonitorsInfo() {
+        monitors := []
+        monCount := MonitorGetCount()
+        primaryMon := 1
+        try primaryMon := MonitorGetPrimary()
+        Loop monCount {
+            idx := A_Index
+            mL := 0, mT := 0, mR := 0, mB := 0
+            MonitorGet(idx, &mL, &mT, &mR, &mB)
+            w := mR - mL
+            h := mB - mT
+            monitors.Push(Map(
+                "index", idx,
+                "width", w,
+                "height", h,
+                "isPrimary", (idx == primaryMon),
+                "isPortrait", (h > w)
+            ))
+        }
+        return monitors
+    }
 
     static ResolveTargetMonitor(requestedMon, monCount) {
         safeCount := Max(1, Integer(monCount))
@@ -144,11 +172,28 @@ class OverviewController {
         monIdx := this.pendingShowMon
         if (!monIdx)
             return
-        this.pendingShowMon := 0
-        if (this.creatingMonitors.Has(monIdx))
+        if (this.creatingMonitors.Has(monIdx) || WebViewManager.IsCreating()) {
+            this._pendingShowRetries += 1
+            if (this._pendingShowRetries <= 25) {
+                if (!this._pendingShowTimerFn)
+                    this._pendingShowTimerFn := ObjBindMethod(this, "_FlushPendingShow")
+                SetTimer(this._pendingShowTimerFn, -120)
+            } else {
+                this.pendingShowMon := 0
+                this._pendingShowRetries := 0
+            }
             return
-        if (this.instances.Has(monIdx))
-            this._ShowMonitor(monIdx)
+        }
+        this.pendingShowMon := 0
+        this._pendingShowRetries := 0
+        this._ShowMonitor(monIdx)
+    }
+
+    static _QueuePendingShow(monIdx, delayMs := -120) {
+        this.pendingShowMon := monIdx
+        if (!this._pendingShowTimerFn)
+            this._pendingShowTimerFn := ObjBindMethod(this, "_FlushPendingShow")
+        SetTimer(this._pendingShowTimerFn, delayMs)
     }
 
     static _GetOrCreateInstance(monIdx, bounds, showNow := true) {
@@ -167,6 +212,12 @@ class OverviewController {
         ; overlapping while WebViewManager.Create pumps messages inside Promise.await).
         if (this.creatingMonitors.Has(monIdx)) {
             ErrorLogger.Record("OverviewController._GetOrCreateInstance skipped duplicate in-flight mon=" monIdx)
+            return 0
+        }
+        if (WebViewManager.IsCreating()) {
+            this._pendingShowRetries := 0
+            this._QueuePendingShow(monIdx, -120)
+            ErrorLogger.Record("OverviewController._GetOrCreateInstance deferred while WebViewManager creating mon=" monIdx)
             return 0
         }
 
@@ -255,7 +306,7 @@ class OverviewController {
                     this._pendingShowTimerFn := ObjBindMethod(this, "_FlushPendingShow")
                 SetTimer(this._pendingShowTimerFn, -1)
             } else if (!createdInst) {
-                if (this.pendingShowMon == monIdx)
+                if (this.pendingShowMon == monIdx && !WebViewManager.IsCreating())
                     this.pendingShowMon := 0
                 if (this.pendingHandoffMon == monIdx) {
                     this.pendingHandoffMon := 0
@@ -281,23 +332,32 @@ class OverviewController {
     static _WarmOtherMonitors() {
         if (!this.isOpen || this.dragSession.active)
             return
+        if (WebViewManager.IsCreating()) {
+            this._ScheduleWarmOtherMonitors(200)
+            return
+        }
         monCount := MonitorGetCount()
         if (monCount <= 1)
             return
         Loop monCount {
             if (A_Index == this.currentMon)
                 continue
-            if (!this.instances.Has(A_Index) && !this.creatingMonitors.Has(A_Index))
+            if (!this.instances.Has(A_Index) && !this.creatingMonitors.Has(A_Index)) {
                 this._WarmInstance(A_Index)
+                if (WebViewManager.IsCreating()) {
+                    this._ScheduleWarmOtherMonitors(200)
+                    return
+                }
+            }
         }
     }
 
-    static _ScheduleWarmOtherMonitors() {
+    static _ScheduleWarmOtherMonitors(delayMs := 80) {
         if (MonitorGetCount() <= 1)
             return
         if (!this._warmTimerFn)
             this._warmTimerFn := ObjBindMethod(this, "_WarmOtherMonitors")
-        SetTimer(this._warmTimerFn, -80)
+        SetTimer(this._warmTimerFn, -Abs(delayMs))
     }
 
     static _HideInstance(inst) {
@@ -334,7 +394,7 @@ class OverviewController {
         try DllCall("user32\SetForegroundWindow", "ptr", targetInst.hwnd)
         try {
             HotIfWinActive("ahk_id " targetInst.hwnd)
-            try Hotkey("Escape", (*) => OverviewController.Close(), "On")
+            try Hotkey("Escape", (*) => (OverviewController.layoutEditMode ? OverviewController.CancelLayoutEditor() : OverviewController.Close()), "On")
         } catch {
         } finally {
             try HotIfWinActive()
@@ -354,6 +414,12 @@ class OverviewController {
             ErrorLogger.Record("OverviewController._ShowMonitor queued pendingShowMon=" safeMon)
             return true
         }
+        if (WebViewManager.IsCreating() && !this.instances.Has(safeMon)) {
+            this._pendingShowRetries := 0
+            this._QueuePendingShow(safeMon, -120)
+            ErrorLogger.Record("OverviewController._ShowMonitor queued pendingShowMon=" safeMon " (WebViewManager creating)")
+            return true
+        }
 
         ; A fresh explicit show request supersedes any previously queued monitor.
         this.pendingShowMon := 0
@@ -370,6 +436,8 @@ class OverviewController {
         }
 
         if (!inst) {
+            if (this.pendingShowMon == safeMon)
+                return true
             if (!this.creatingMonitors.Has(safeMon)) {
                 hasVisibleOther := false
                 for _, other in this.instances {
@@ -419,7 +487,7 @@ class OverviewController {
 
         try {
             HotIfWinActive("ahk_id " inst.hwnd)
-            Hotkey("Escape", (*) => OverviewController.Close(), "On")
+            Hotkey("Escape", (*) => (OverviewController.layoutEditMode ? OverviewController.CancelLayoutEditor() : OverviewController.Close()), "On")
         } finally {
             HotIfWinActive()
         }
@@ -436,7 +504,7 @@ class OverviewController {
         safeMon := this.ResolveTargetMonitor(targetMon, MonitorGetCount())
         bounds := this._GetMonitorBounds(safeMon)
 
-        if (this.creatingMonitors.Has(safeMon)) {
+        if (this.creatingMonitors.Has(safeMon) || (WebViewManager.IsCreating() && !this.instances.Has(safeMon))) {
             if (this.pendingHandoffMon != safeMon)
                 ErrorLogger.Record("OverviewController._ShowForHandoff deferred while creating mon=" safeMon)
             this.pendingHandoffMon := safeMon
@@ -594,7 +662,7 @@ class OverviewController {
         this._ReadCursorPos(&cx, &cy)
         m := this._GetMonitorAtPoint(cx, cy)
         if (m > 0 && m != this.dragSession.hoverMon) {
-            if (this.creatingMonitors.Has(m)) {
+            if (this.creatingMonitors.Has(m) || (WebViewManager.IsCreating() && !this.instances.Has(m))) {
                 this._ShowForHandoff(m)
                 return
             }
@@ -632,6 +700,10 @@ class OverviewController {
     }
 
     static Toggle() {
+        if (this.layoutEditMode) {
+            this.CancelLayoutEditor()
+            return
+        }
         if (this.isOpen || this._openingCount > 0)
             this.Close()
         else
@@ -651,6 +723,45 @@ class OverviewController {
         this._ShowMonitor(monIdx)
     }
 
+    static OpenLayoutEditor(mon := 0, keepDrafts := false) {
+        if (LayerPeeker.IsActive())
+            LayerPeeker.Cancel()
+        RadialMenu.Cancel()
+        WheelSwitcher.Cancel()
+        if (this.dragSession.active)
+            this._FinishDragWithoutRestore()
+
+        if (!keepDrafts)
+            this.layoutEditDrafts := Map()
+
+        this.layoutEditMode := true
+        this.layoutEditReturnToSettings := true
+        this.layoutEditInitialPushPending := true
+        this.layoutEditSessionId += 1
+
+        targetMon := (mon > 0) ? mon : (this.currentMon ? this.currentMon : GetCurrentTargetMonitor())
+        if (!this._ShowMonitor(targetMon)) {
+            this.layoutEditMode := false
+            this.layoutEditReturnToSettings := false
+            this.layoutEditInitialPushPending := false
+            if (!keepDrafts)
+                this.layoutEditDrafts := Map()
+            return false
+        }
+        return true
+    }
+
+    static CancelLayoutEditor() {
+        shouldReturn := this.layoutEditReturnToSettings
+        this.layoutEditMode := false
+        this.layoutEditReturnToSettings := false
+        this.layoutEditInitialPushPending := false
+        this.layoutEditDrafts := Map()
+        this.Close()
+        if (shouldReturn)
+            SetTimer(() => OpenSettingsWindow(), -50)
+    }
+
     static EnsureTopmost() {
         if (!this.isOpen)
             return
@@ -663,7 +774,12 @@ class OverviewController {
 
     static Close() {
         this._closeGen += 1
+        this.layoutEditMode := false
+        this.layoutEditReturnToSettings := false
+        this.layoutEditInitialPushPending := false
+        this.layoutEditDrafts := Map()
         this.pendingShowMon := 0
+        this._pendingShowRetries := 0
         this.pendingHandoffMon := 0
         if (this._pendingShowTimerFn) {
             try SetTimer(this._pendingShowTimerFn, 0)
@@ -702,7 +818,9 @@ class OverviewController {
         }
         this.instances := Map()
         this.creatingMonitors := Map()
+        this.layoutEditDrafts := Map()
         this.pendingShowMon := 0
+        this._pendingShowRetries := 0
         this.pendingHandoffMon := 0
         this.overlayGui := 0
         this.webInstance := 0
@@ -729,6 +847,9 @@ class OverviewController {
             this.stateDirtyDuringDrag := true
             return
         }
+        if (this.layoutEditMode && !force && !this.layoutEditInitialPushPending) {
+            return
+        }
         if (!monIdx)
             monIdx := this.currentMon ? this.currentMon : GetCurrentTargetMonitor()
 
@@ -736,6 +857,9 @@ class OverviewController {
         targetWeb := (inst && inst.web) ? inst.web : (monIdx == this.currentMon ? this.webInstance : 0)
         if (!targetWeb)
             return
+
+        if (this.layoutEditMode && this.layoutEditInitialPushPending && inst && inst.HasOwnProp("ready") && inst.ready)
+            this.layoutEditInitialPushPending := false
 
         curWs := currentWorkspaces.Has(monIdx) ? currentWorkspaces[monIdx] : 1
         totalWs := maxWorkspacesPerMon.Has(monIdx) ? maxWorkspacesPerMon[monIdx] : 8
@@ -777,12 +901,31 @@ class OverviewController {
         animEnabled := !!ConfigManager.Get("appearance.animationsEnabled", true)
         animDuration := ConfigManager.Get("appearance.animationDurationMs", 200)
         appColors := ConfigManager.Get("appearance.colors", Map())
-        appOverview := ConfigManager.Get("appearance.overview", Map("design", "default", "cornerRadius", 12, "backgroundColor", "#000000", "backgroundOpacity", 50))
+        rawOverview := ConfigManager.Get("appearance.overview", Map())
+        appOverview := (rawOverview is Map) ? rawOverview.Clone() : Map()
+        if (appOverview.Has("layoutByMonitor"))
+            appOverview.Delete("layoutByMonitor")
+        if (!appOverview.Has("design"))
+            appOverview["design"] := "default"
+        if (!appOverview.Has("cornerRadius"))
+            appOverview["cornerRadius"] := 12
+        if (!appOverview.Has("backgroundColor"))
+            appOverview["backgroundColor"] := "#000000"
+        if (!appOverview.Has("backgroundOpacity"))
+            appOverview["backgroundOpacity"] := 50
+        baseLayout := ConfigManager.GetOverviewLayoutForMonitor(monIdx, rawOverview)
+        if (this.layoutEditMode && this.layoutEditDrafts.Has(monIdx))
+            normLayout := ConfigManager.NormalizeOverviewLayout(this.layoutEditDrafts[monIdx], baseLayout)
+        else
+            normLayout := baseLayout
+        for lk, lv in normLayout
+            appOverview[lk] := lv
         appLang := ConfigManager.Get("language", "en")
 
         payload := Map(
             "action", "INIT_STATE",
             "monitorIndex", monIdx,
+            "monitors", this.GetMonitorsInfo(),
             "currentWs", curWs,
             "workspaces", workspacesArr,
             "pocketApps", pocketApps,
@@ -791,6 +934,8 @@ class OverviewController {
             "animDuration", animDuration,
             "colors", appColors,
             "overview", appOverview,
+            "layoutEditMode", this.layoutEditMode ? 1 : 0,
+            "layoutEditSessionId", this.layoutEditMode ? this.layoutEditSessionId : 0,
             "language", appLang
         )
         WebViewManager.Send(targetWeb, payload)
@@ -812,8 +957,43 @@ class OverviewController {
             if (this.dragSession.active && this.dragSession.hoverMon == monIdx) {
                 this.PushStateToWeb(monIdx, true)
                 this._SendDragSync(monIdx)
+            } else if (this.layoutEditMode) {
+                this.layoutEditInitialPushPending := false
+                this.PushStateToWeb(monIdx, true)
             } else {
                 this.PushStateToWeb(monIdx)
+            }
+            return
+        }
+
+        if (this.layoutEditMode) {
+            if (action == "SWITCH_LAYOUT_MONITOR") {
+                targetMon := (data.Has("monitor") && IsNumber(data["monitor"])) ? Integer(data["monitor"]) : 0
+                safeTarget := this.ResolveTargetMonitor(targetMon, MonitorGetCount())
+                baseLayout := ConfigManager.GetOverviewLayoutForMonitor(monIdx)
+                draftRaw := (data.Has("draft") && data["draft"] is Map) ? data["draft"] : data
+                this.layoutEditDrafts[monIdx] := ConfigManager.NormalizeOverviewLayout(draftRaw, baseLayout)
+                if (safeTarget != monIdx) {
+                    SetTimer(() => this.OpenLayoutEditor(safeTarget, true), -10)
+                }
+            } else if (action == "SAVE_OVERVIEW_LAYOUT") {
+                baseLayout := ConfigManager.GetOverviewLayoutForMonitor(monIdx)
+                draftRaw := (data.Has("draft") && data["draft"] is Map) ? data["draft"] : data
+                this.layoutEditDrafts[monIdx] := ConfigManager.NormalizeOverviewLayout(draftRaw, baseLayout)
+                ConfigManager.SetOverviewLayoutsByMonitor(this.layoutEditDrafts)
+                this.CancelLayoutEditor()
+            } else if (action == "CANCEL_OVERVIEW_LAYOUT" || action == "CLOSE_OVERVIEW") {
+                this.CancelLayoutEditor()
+            }
+            return
+        }
+
+        if (action == "SET_OVERVIEW_WIDTH") {
+            if (data.Has("containerWidthPercent")) {
+                existingLayout := ConfigManager.GetOverviewLayoutForMonitor(monIdx)
+                normWidth := ConfigManager.NormalizeOverviewLayout(Map("containerWidthPercent", data["containerWidthPercent"]), existingLayout)
+                existingLayout["containerWidthPercent"] := normWidth["containerWidthPercent"]
+                ConfigManager.SetOverviewLayoutForMonitor(monIdx, existingLayout)
             }
         }
         else if (action == "WINDOW_DRAG_START") {

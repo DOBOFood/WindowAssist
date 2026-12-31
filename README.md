@@ -65,6 +65,7 @@ If you use <kbd>Alt</kbd> + <kbd>Shift</kbd> to switch keyboard layouts in Windo
 | Switch desktop (1-9) | <kbd>LAlt</kbd> + <kbd>1</kbd>..<kbd>9</kbd> |
 | Carry window to desktop (1-9) | <kbd>LAlt</kbd> + <kbd>Shift</kbd> + <kbd>1</kbd>..<kbd>9</kbd> |
 | Previous / next desktop | <kbd>LAlt</kbd> + <kbd>Z</kbd> / <kbd>X</kbd>, or hold <kbd>LAlt</kbd> and scroll the wheel (icon strip, switches on release) |
+| Next / previous fullscreen window | <kbd>LAlt</kbd> + <kbd>G</kbd> / <kbd>B</kbd> |
 | Radial desktop menu | Hold <kbd>LAlt</kbd> + <kbd>MButton</kbd>, flick to a sector, release |
 | Move window (mouse) | Hold <kbd>LAlt</kbd> + drag <kbd>LButton</kbd> |
 | Resize window (mouse) | Hold <kbd>LAlt</kbd> + drag <kbd>RButton</kbd> |

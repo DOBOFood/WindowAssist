@@ -31,6 +31,8 @@ class ActionCatalog {
             "workspace_move_9", () => MoveActiveWindowAndFollow(9),
             "workspace_prev", () => (HotkeyManager.IsMovePrefixActive() ? (WheelSwitcher.Cancel(), MoveActiveWindowDeltaAndFollow(-1)) : SwitchWorkspaceDelta(-1)),
             "workspace_next", () => (HotkeyManager.IsMovePrefixActive() ? (WheelSwitcher.Cancel(), MoveActiveWindowDeltaAndFollow(1)) : SwitchWorkspaceDelta(1)),
+            "fullscreen_next", () => FullscreenSwitcher.Cycle(1),
+            "fullscreen_prev", () => FullscreenSwitcher.Cycle(-1),
             "window_close", CloseActiveWindow,
             "window_minimize", MinimizeActiveWindow,
             "window_pin", () => ToggleFloatingWindows(),
@@ -987,6 +989,8 @@ class HotkeyManager {
     static IsActionEnabled(actionKey) {
         if (actionKey == "pocket_toggle_window" || actionKey == "pocket_cycle" || actionKey == "pocket_summon")
             return PocketManager.IsEnabled()
+        if (actionKey == "fullscreen_next" || actionKey == "fullscreen_prev")
+            return FullscreenSwitcher.IsEnabled()
         return true
     }
 
@@ -1176,15 +1180,46 @@ ApplySettingsWindowTheme(hwnd) {
     try SetDwmAttribute(hwnd, 19, isDark)
 }
 
-OpenSettingsWindow() {
+OpenOverviewLayoutEditorForMonitor(mon, settingsGui := 0) {
+    safeMon := (mon is Number || (mon is String && IsNumber(mon))) ? Integer(mon) : 0
+    monCount := MonitorGetCount()
+    if (safeMon < 1 || safeMon > monCount) {
+        safeMon := 0
+        if (settingsGui) {
+            try safeMon := GetWindowMonitor(settingsGui.Hwnd)
+        }
+    }
+    if (settingsGui) {
+        try settingsGui.Hide()
+    }
+    opened := OverviewController.OpenLayoutEditor(safeMon)
+    if (!opened && settingsGui) {
+        try settingsGui.Show()
+        try WinActivate("ahk_id " settingsGui.Hwnd)
+    }
+    return opened
+}
+
+OpenSettingsWindow(retryCount := 0) {
     static settingsGui := 0
     static webInst := 0
 
-    if (settingsGui && WinExist("ahk_id " settingsGui.Hwnd)) {
+    if (settingsGui && settingsGui.Hwnd && DllCall("user32\IsWindow", "ptr", settingsGui.Hwnd, "int")) {
+        settingsGui.Show()
         ApplySettingsWindowTheme(settingsGui.Hwnd)
         WinActivate("ahk_id " settingsGui.Hwnd)
-        if (webInst)
+        if (webInst) {
             WebViewManager.Send(webInst, Map("action", "LOAD_CONFIG", "config", ConfigManager.configData))
+            activeMon := 1
+            try activeMon := GetWindowMonitor(settingsGui.Hwnd)
+            WebViewManager.Send(webInst, Map("action", "MONITORS_INFO", "monitors", OverviewController.GetMonitorsInfo(), "activeMonitor", activeMon))
+        }
+        return
+    }
+
+    if (WebViewManager.IsCreating()) {
+        if (retryCount < 25)
+            SetTimer(() => OpenSettingsWindow(retryCount + 1), -120)
         return
     }
 
@@ -1228,7 +1263,12 @@ SettingsIPCHandler(data, webInst, settingsGui := 0) {
 
     if (action == "SETTINGS_READY") {
         if (webInst) {
+            activeMon := 1
+            if (settingsGui) {
+                try activeMon := GetWindowMonitor(settingsGui.Hwnd)
+            }
             WebViewManager.Send(webInst, Map("action", "LOAD_CONFIG", "config", ConfigManager.configData))
+            WebViewManager.Send(webInst, Map("action", "MONITORS_INFO", "monitors", OverviewController.GetMonitorsInfo(), "activeMonitor", activeMon))
             WebViewManager.Send(webInst, Map("action", "APP_INFO", "version", App.Version))
             WebViewManager.Send(webInst, Theme.Payload())
         }
@@ -1328,7 +1368,8 @@ SettingsIPCHandler(data, webInst, settingsGui := 0) {
             if (InStr(keyPath, "hotkeys.profiles." activeProf) || InStr(keyPath, "hotkeys.activeProfile")
                 || keyPath == "general.pocket.enabled" || keyPath == "general"
                 || keyPath == "general.peeker.mode" || keyPath == "general.peeker.activateByModifierClick"
-                || keyPath == "general.peeker") {
+                || keyPath == "general.peeker"
+                || keyPath == "general.fullscreenSwitch.enabled" || keyPath == "general.fullscreenSwitch") {
                 HotkeyManager.ApplyProfile(activeProf)
             }
             if ((keyPath == "general.pocket.enabled" || keyPath == "general") && OverviewController.isOpen) {
@@ -1345,6 +1386,18 @@ SettingsIPCHandler(data, webInst, settingsGui := 0) {
     }
     else if (action == "CLEAR_PINNED_BORDER_PREVIEW") {
         PinnedBorderManager.ClearPreview()
+    }
+    else if (action == "OPEN_OVERVIEW_LAYOUT_EDITOR") {
+        mon := 0
+        if (data.Has("monitor") && IsNumber(data["monitor"])) {
+            cand := Integer(data["monitor"])
+            if (cand >= 1 && cand <= MonitorGetCount())
+                mon := cand
+        }
+        if (mon < 1 && settingsGui) {
+            try mon := GetWindowMonitor(settingsGui.Hwnd)
+        }
+        SetTimer(() => OpenOverviewLayoutEditorForMonitor(mon, settingsGui), -10)
     }
     else if (action == "EXPORT_SETTINGS") {
         prompt := data.Has("title") && data["title"] != "" ? data["title"] : "Export WindowAssist settings"

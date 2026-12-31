@@ -19,7 +19,7 @@ A_MaxHotkeysPerInterval := 999999
 
 ; Directives for Ahk2Exe Compiler
 ;@Ahk2Exe-SetName WindowAssist
-;@Ahk2Exe-SetVersion 1.2.3.0
+;@Ahk2Exe-SetVersion 1.3.0.0
 ;@Ahk2Exe-SetMainIcon assets\app.ico
 ;@Ahk2Exe-UpdateManifest 1
 
@@ -54,6 +54,7 @@ ListLines(false)
 ; 4. Include Functional Modules
 #Include modules/Workspaces/AppRules.ahk
 #Include modules/Workspaces/WorkspaceManager.ahk
+#Include modules/Workspaces/FullscreenSwitcher.ahk
 #Include modules/Workspaces/WheelSwitcher.ahk
 #Include modules/Workspaces/RadialMenu.ahk
 #Include modules/Workspaces/WindowMover.ahk

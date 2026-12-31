@@ -31,6 +31,7 @@ OnTestError(err, mode) {
 #Include ..\core\WebViewManager.ahk
 #Include ..\modules\Workspaces\WindowMover.ahk
 #Include ..\modules\Workspaces\WorkspaceManager.ahk
+#Include ..\modules\Workspaces\FullscreenSwitcher.ahk
 #Include ..\modules\Workspaces\PocketManager.ahk
 #Include ..\modules\Workspaces\PinnedBorderManager.ahk
 #Include ..\modules\AltTab\CrossWorkspaceAltTab.ahk
@@ -1282,7 +1283,7 @@ AssertTrue("NeedsBoundsUpdate false when unchanged", !OverviewController.NeedsBo
 AssertTrue("NeedsBoundsUpdate true on pos change", OverviewController.NeedsBoundsUpdate({ x: 0, y: 0, w: 2560, h: 1440 }, { x: 100, y: 0, w: 2560, h: 1440 }))
 AssertTrue("NeedsBoundsUpdate true on size change", OverviewController.NeedsBoundsUpdate({ x: 3200, y: 0, w: 1350, h: 2400 }, { x: 3200, y: 0, w: 1920, h: 1080 }))
 
-AssertTrue("overview HTML stores width per monitor", InStr(overviewHtmlText, "overview_container_width_mon_") > 0)
+AssertTrue("overview HTML drops localStorage width key and uses SET_OVERVIEW_WIDTH", !InStr(overviewHtmlText, "overview_container_width_mon_") && InStr(overviewHtmlText, "SET_OVERVIEW_WIDTH") > 0)
 pocketCode := FileRead(A_ScriptDir "\..\modules\Workspaces\PocketManager.ahk", "UTF-8")
 peekerCode := FileRead(A_ScriptDir "\..\modules\Peeker\LayerPeeker.ahk", "UTF-8")
 AssertTrue("PocketManager uses IsOverviewHwnd", InStr(pocketCode, "OverviewController.IsOverviewHwnd") > 0)
@@ -1560,10 +1561,606 @@ AssertTrue("RepairArrayFields keeps populated hotkey array", legacyEmptyMapCfg["
 AssertTrue("RepairArrayFields converts empty rules lists to arrays", (legacyEmptyMapCfg["rules"]["groupedProcesses"] is Array) && (legacyEmptyMapCfg["rules"]["ignoreProcesses"] is Array) && (legacyEmptyMapCfg["rules"]["appAssignments"] is Array))
 AssertTrue("RepairArrayFields restores empty maxWorkspacesPerMonitor", (legacyEmptyMapCfg["workspaces"]["maxWorkspacesPerMonitor"] is Array) && legacyEmptyMapCfg["workspaces"]["maxWorkspacesPerMonitor"].Length == 4)
 
+; ---------------------------------------------------------- FullscreenSwitcher
+
+WS_OVERLAPPEDWINDOW := 0x00CF0000
+WS_CAPTION := 0x00C00000
+WS_BORDER := 0x00800000
+WS_THICKFRAME := 0x00040000
+WS_POPUP := 0x80000000
+WS_MINIMIZE := 0x20000000
+WS_MAXIMIZE := 0x01000000
+
+; Fullscreen predicate: borderless popup, F11/no-caption, no-thickframe, DPI tolerance, multi-monitor negatives
+AssertTrue("IsFullscreenRect popup borderless full monitor", FullscreenSwitcher.IsFullscreenRect(WS_POPUP, 0, 0, 1920, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect popup with WS_BORDER only (partial caption bits)", FullscreenSwitcher.IsFullscreenRect(WS_POPUP | WS_BORDER, 0, 0, 1920, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect F11 caption removed with thickframe", FullscreenSwitcher.IsFullscreenRect(WS_THICKFRAME, 0, 0, 1920, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect F11 thickframe removed with caption", FullscreenSwitcher.IsFullscreenRect(WS_CAPTION, 0, 0, 1920, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect accepts 2px DPI rounding tolerance", FullscreenSwitcher.IsFullscreenRect(WS_POPUP, 2, 2, 1916, 1076, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect rejects 3px gap beyond tolerance", !FullscreenSwitcher.IsFullscreenRect(WS_POPUP, 3, 0, 1917, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect handles negative secondary monitor coords", FullscreenSwitcher.IsFullscreenRect(WS_POPUP, -1920, -100, 1920, 1080, -1920, -100, 0, 980, false))
+AssertTrue("IsFullscreenRect handles negative monitor with 2px tolerance", FullscreenSwitcher.IsFullscreenRect(WS_POPUP, -1918, -98, 1916, 1076, -1920, -100, 0, 980, false))
+AssertTrue("IsFullscreenRect rejects popup covering only work area above taskbar", !FullscreenSwitcher.IsFullscreenRect(WS_POPUP, 0, 0, 1920, 1040, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect rejects windowed caption+thickframe even at full rect", !FullscreenSwitcher.IsFullscreenRect(WS_OVERLAPPEDWINDOW, 0, 0, 1920, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect rejects auto-hide taskbar maximized when includeMaximized=false", !FullscreenSwitcher.IsFullscreenRect(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE, 0, 0, 1920, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect accepts maximized when includeMaximized=true", FullscreenSwitcher.IsFullscreenRect(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE, 0, 0, 1920, 1040, 0, 0, 1920, 1080, true))
+AssertTrue("IsFullscreenRect rejects half-screen snapped window", !FullscreenSwitcher.IsFullscreenRect(WS_OVERLAPPEDWINDOW, 0, 0, 960, 1080, 0, 0, 1920, 1080, true))
+AssertTrue("IsFullscreenRect rejects -32000,-32000 minimized sentinel", !FullscreenSwitcher.IsFullscreenRect(WS_POPUP | WS_MAXIMIZE, -32000, -32000, 160, 28, 0, 0, 1920, 1080, true))
+AssertTrue("IsFullscreenRect rejects WS_MINIMIZE even if includeMaximized=true", !FullscreenSwitcher.IsFullscreenRect(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE | WS_MINIMIZE, 0, 0, 1920, 1080, 0, 0, 1920, 1080, true))
+AssertTrue("IsFullscreenRect rejects degenerate zero window rect", !FullscreenSwitcher.IsFullscreenRect(WS_POPUP, 0, 0, 0, 1080, 0, 0, 1920, 1080, false))
+AssertTrue("IsFullscreenRect rejects degenerate monitor rect", !FullscreenSwitcher.IsFullscreenRect(WS_POPUP, 0, 0, 1920, 1080, 0, 0, 0, 1080, false))
+
+; ComputeNextCandidate: 0/1/2/3+ windows, next/prev, wrap, unknown current, anti ping-pong
+AssertEq("ComputeNextCandidate empty next", FullscreenSwitcher.ComputeNextCandidate([], 10, 1), 0)
+AssertEq("ComputeNextCandidate empty prev", FullscreenSwitcher.ComputeNextCandidate([], 10, -1), 0)
+AssertEq("ComputeNextCandidate single other", FullscreenSwitcher.ComputeNextCandidate([10], 99, 1), 10)
+AssertEq("ComputeNextCandidate single current", FullscreenSwitcher.ComputeNextCandidate([10], 10, 1), 10)
+AssertEq("ComputeNextCandidate two next A->B", FullscreenSwitcher.ComputeNextCandidate([10, 20], 10, 1), 20)
+AssertEq("ComputeNextCandidate two next B->A", FullscreenSwitcher.ComputeNextCandidate([10, 20], 20, 1), 10)
+AssertEq("ComputeNextCandidate two prev A->B", FullscreenSwitcher.ComputeNextCandidate([10, 20], 10, -1), 20)
+AssertEq("ComputeNextCandidate two prev B->A", FullscreenSwitcher.ComputeNextCandidate([10, 20], 20, -1), 10)
+AssertEq("ComputeNextCandidate three unknown next -> first", FullscreenSwitcher.ComputeNextCandidate([10, 20, 30], 99, 1), 10)
+AssertEq("ComputeNextCandidate three unknown prev -> last", FullscreenSwitcher.ComputeNextCandidate([10, 20, 30], 99, -1), 30)
+
+; Simulate 3+ forward and backward cycles on a fixed stable order (no A<->B ping-pong)
+fsStable := [101, 202, 303]
+fsCur := 101
+fsFwd := []
+Loop 3 {
+    fsCur := FullscreenSwitcher.ComputeNextCandidate(fsStable, fsCur, 1)
+    fsFwd.Push(fsCur)
+}
+AssertEq("ComputeNextCandidate 3-window forward visits B,C,A (no ping-pong)", JSON.Dump(fsFwd), "[202, 303, 101]")
+fsBwd := []
+Loop 3 {
+    fsCur := FullscreenSwitcher.ComputeNextCandidate(fsStable, fsCur, -1)
+    fsBwd.Push(fsCur)
+}
+AssertEq("ComputeNextCandidate 3-window backward visits C,B,A (no ping-pong)", JSON.Dump(fsBwd), "[303, 202, 101]")
+
+; Defaults, _MergeMaps backward compatibility, and HotkeyManager gating
+AssertTrue("fullscreenSwitch enabled default true", defaults["general"]["fullscreenSwitch"]["enabled"] == true)
+AssertTrue("fullscreenSwitch includeMaximized default false", defaults["general"]["fullscreenSwitch"]["includeMaximized"] == false)
+AssertTrue("fullscreenSwitch showOsd removed from defaults", !defaults["general"]["fullscreenSwitch"].Has("showOsd"))
+AssertEq("fullscreen_next default bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["fullscreen_next"]), '["LAlt + G"]')
+AssertEq("fullscreen_prev default bind", JSON.Dump(defaults["hotkeys"]["profiles"]["default"]["fullscreen_prev"]), '["LAlt + B"]')
+
+legacyNoFs := Map("configVersion", 5, "general", Map("pocket", Map("enabled", false)))
+mergedNoFs := ConfigManager._MergeMaps(defaults, legacyNoFs)
+AssertTrue("legacy merge injects fullscreenSwitch.enabled=true", mergedNoFs["general"]["fullscreenSwitch"]["enabled"] == true)
+AssertTrue("legacy merge injects fullscreenSwitch.includeMaximized=false", mergedNoFs["general"]["fullscreenSwitch"]["includeMaximized"] == false)
+AssertTrue("legacy merge does not inject fullscreenSwitch.showOsd", !mergedNoFs["general"]["fullscreenSwitch"].Has("showOsd"))
+
+; Legacy showOsd is softly stripped on Load without changing SchemaVersion
+AssertEq("ConfigManager SchemaVersion stays 5", ConfigManager.SchemaVersion, 5)
+tmpLegacyCfg := A_Temp "\wa_test_legacy_showosd.json"
+if FileExist(tmpLegacyCfg)
+    FileDelete(tmpLegacyCfg)
+FileAppend('{"configVersion":5,"general":{"fullscreenSwitch":{"enabled":true,"includeMaximized":true,"showOsd":true}}}', tmpLegacyCfg, "UTF-8-RAW")
+origCfgPath := ConfigManager.configPath
+origCfgData := ConfigManager.configData
+origApplyToRuntime := ConfigManager.GetOwnPropDesc("ApplyToRuntime").Call
+ConfigManager.DefineProp("ApplyToRuntime", { Call: (self, changedKey := "") => 0 })
+ConfigManager.configPath := tmpLegacyCfg
+ConfigManager.Load()
+AssertTrue("Load strips legacy fullscreenSwitch.showOsd", !ConfigManager.configData["general"]["fullscreenSwitch"].Has("showOsd"))
+AssertTrue("Load preserves fullscreenSwitch.includeMaximized", ConfigManager.configData["general"]["fullscreenSwitch"]["includeMaximized"] == true)
+ConfigManager.configPath := origCfgPath
+ConfigManager.configData := origCfgData
+ConfigManager.DefineProp("ApplyToRuntime", { Call: origApplyToRuntime })
+try FileDelete(tmpLegacyCfg)
+
+ConfigManager.configData := Map("general", Map("fullscreenSwitch", Map("enabled", false)))
+AssertTrue("FullscreenSwitcher disabled when config false", !FullscreenSwitcher.IsEnabled())
+AssertTrue("fullscreen_next disabled when module off", !HotkeyManager.IsActionEnabled("fullscreen_next"))
+AssertTrue("fullscreen_prev disabled when module off", !HotkeyManager.IsActionEnabled("fullscreen_prev"))
+ConfigManager.configData := Map()
+AssertTrue("FullscreenSwitcher enabled by default", FullscreenSwitcher.IsEnabled())
+AssertTrue("fullscreen_next enabled by default", HotkeyManager.IsActionEnabled("fullscreen_next"))
+AssertTrue("fullscreen_prev enabled by default", HotkeyManager.IsActionEnabled("fullscreen_prev"))
+
+; Source-wiring checks
+fsCode := FileRead(A_ScriptDir "\..\modules\Workspaces\FullscreenSwitcher.ahk", "UTF-8")
+hkCode := FileRead(A_ScriptDir "\..\input\HotkeyManager.ahk", "UTF-8")
+readmeText := FileRead(A_ScriptDir "\..\README.md", "UTF-8")
+AssertTrue("WindowAssist includes FullscreenSwitcher.ahk", InStr(mainScript, "#Include modules/Workspaces/FullscreenSwitcher.ahk") > 0)
+AssertTrue("HotkeyManager ActionCatalog wires fullscreen_next/prev", InStr(hkCode, '"fullscreen_next"') > 0 && InStr(hkCode, '"fullscreen_prev"') > 0 && InStr(hkCode, "FullscreenSwitcher.Cycle(1)") > 0 && InStr(hkCode, "FullscreenSwitcher.Cycle(-1)") > 0)
+AssertTrue("HotkeyManager re-applies profile on general.fullscreenSwitch", InStr(hkCode, '"general.fullscreenSwitch.enabled"') > 0)
+AssertTrue("FullscreenSwitcher uses WorkspaceOrder.GetOrderedHwnds", InStr(fsCode, "WorkspaceOrder.GetOrderedHwnds(") > 0)
+AssertTrue("FullscreenSwitcher does not use WinGetList for cycle order", !InStr(fsCode, "WinGetList("))
+AssertTrue("FullscreenSwitcher falls through IsGameOrExclusiveWindow to IsFullscreenRect", InStr(fsCode, "if (IsGameOrExclusiveWindow(hwnd))") > 0 && InStr(fsCode, "return this.IsFullscreenRect(") > 0)
+AssertTrue("FullscreenSwitcher skips MinMax -1 and uses Win32API.ForceActivateWindow + GetTopActiveWindow without ShowOSD", InStr(fsCode, "minMax == -1") > 0 && InStr(fsCode, "Win32API.ForceActivateWindow(") > 0 && InStr(fsCode, "GetTopActiveWindow(") > 0 && !InStr(fsCode, "ShowOSD") && !InStr(fsCode, "ShouldShowOsd"))
+AssertTrue("FullscreenSwitcher excludes pocket, borders, overview, cloaked, offscreen, unmanaged", InStr(fsCode, "PocketManager.IsInPocket") > 0 && InStr(fsCode, "PocketManager.IsBorderHwnd") > 0 && InStr(fsCode, "PinnedBorderManager.IsBorderHwnd") > 0 && InStr(fsCode, "OverviewController.IsOverviewHwnd") > 0 && InStr(fsCode, "IsWindowCloaked") > 0 && InStr(fsCode, "info.isOffscreen") > 0 && InStr(fsCode, "IsManagedWindow") > 0)
+AssertTrue("settings JS registers fullscreen_next and fullscreen_prev", InStr(settingsJs, '"fullscreen_next"') > 0 && InStr(settingsJs, '"fullscreen_prev"') > 0)
+for ctrlId in ["gen_fs_enabled", "gen_fs_includeMaximized", "row_fs_includeMaximized"] {
+    AssertTrue("settings HTML exposes " ctrlId, InStr(settingsHtmlText, 'id="' ctrlId '"') > 0)
+}
+AssertTrue("settings HTML removed row_fs_showOsd and gen_fs_showOsd", !InStr(settingsHtmlText, "row_fs_showOsd") && !InStr(settingsHtmlText, "gen_fs_showOsd"))
+AssertTrue("settings JS removed row_fs_showOsd and gen_fs_showOsd", !InStr(settingsJs, "row_fs_showOsd") && !InStr(settingsJs, "gen_fs_showOsd"))
+for cfgKey in ["general.fullscreenSwitch.enabled", "general.fullscreenSwitch.includeMaximized"] {
+    AssertTrue("settings HTML resets " cfgKey, InStr(settingsHtmlText, "resetField('" cfgKey "')") > 0)
+}
+AssertTrue("settings HTML removed showOsd config key", !InStr(settingsHtmlText, "general.fullscreenSwitch.showOsd"))
+AssertTrue("defaults.js exposes fullscreenSwitch without showOsd", InStr(jsDefaults, '"fullscreenSwitch"') > 0 && !InStr(jsDefaults, '"showOsd"') && InStr(jsDefaults, '"fullscreen_next"') > 0 && InStr(jsDefaults, '"fullscreen_prev"') > 0)
+AssertTrue("README mentions fullscreen shortcut", InStr(readmeText, "fullscreen") > 0 && InStr(readmeText, "<kbd>G</kbd> / <kbd>B</kbd>") > 0)
+for key in ["act_fullscreen_next", "act_fullscreen_next_desc", "act_fullscreen_prev", "act_fullscreen_prev_desc",
+            "groupFullscreenSwitch", "fullscreenEnabled", "fullscreenEnabled_desc",
+            "fullscreenIncludeMaximized", "fullscreenIncludeMaximized_desc"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
+AssertEq("i18n removed fullscreenShowOsd", CountText(i18nText, "fullscreenShowOsd"), 0)
+
+; ------------------------------------------- Overview interactive layout editor
+
+ovDef := defaults["appearance"]["overview"]
+AssertEq("overview containerWidthPercent default is 70", ovDef["containerWidthPercent"], 70)
+AssertEq("overview workspaceCardMinWidth default is 240", ovDef["workspaceCardMinWidth"], 240)
+AssertEq("overview appCardSize default is 76", ovDef["appCardSize"], 76)
+AssertEq("overview verticalPosition default is 50", ovDef["verticalPosition"], 50)
+
+legacyNoOvLayout := Map("configVersion", 5, "appearance", Map("overview", Map("design", "glass")))
+mergedNoOvLayout := ConfigManager._MergeMaps(defaults, legacyNoOvLayout)
+AssertEq("legacy merge preserves overview.design", mergedNoOvLayout["appearance"]["overview"]["design"], "glass")
+AssertEq("legacy merge injects containerWidthPercent=70", mergedNoOvLayout["appearance"]["overview"]["containerWidthPercent"], 70)
+AssertEq("legacy merge injects workspaceCardMinWidth=240", mergedNoOvLayout["appearance"]["overview"]["workspaceCardMinWidth"], 240)
+AssertEq("legacy merge injects appCardSize=76", mergedNoOvLayout["appearance"]["overview"]["appCardSize"], 76)
+AssertEq("legacy merge injects verticalPosition=50", mergedNoOvLayout["appearance"]["overview"]["verticalPosition"], 50)
+
+normDef := ConfigManager.NormalizeOverviewLayout("not-a-map")
+AssertEq("NormalizeOverviewLayout non-map width", normDef["containerWidthPercent"], 70)
+AssertEq("NormalizeOverviewLayout non-map ws", normDef["workspaceCardMinWidth"], 240)
+AssertEq("NormalizeOverviewLayout non-map app", normDef["appCardSize"], 76)
+AssertEq("NormalizeOverviewLayout non-map pos", normDef["verticalPosition"], 50)
+
+normEmpty := ConfigManager.NormalizeOverviewLayout(Map())
+AssertEq("NormalizeOverviewLayout empty width", normEmpty["containerWidthPercent"], 70)
+AssertEq("NormalizeOverviewLayout empty pos", normEmpty["verticalPosition"], 50)
+
+normLow := ConfigManager.NormalizeOverviewLayout(Map(
+    "containerWidthPercent", 10,
+    "workspaceCardMinWidth", "50.4",
+    "appCardSize", -20,
+    "verticalPosition", -5
+))
+AssertEq("NormalizeOverviewLayout clamps width low", normLow["containerWidthPercent"], 35)
+AssertEq("NormalizeOverviewLayout clamps ws low", normLow["workspaceCardMinWidth"], 120)
+AssertEq("NormalizeOverviewLayout clamps app low", normLow["appCardSize"], 44)
+AssertEq("NormalizeOverviewLayout clamps pos low", normLow["verticalPosition"], 0)
+
+normHigh := ConfigManager.NormalizeOverviewLayout(Map(
+    "containerWidthPercent", 120,
+    "workspaceCardMinWidth", 900,
+    "appCardSize", "200.9",
+    "verticalPosition", 150
+))
+AssertEq("NormalizeOverviewLayout clamps width high", normHigh["containerWidthPercent"], 96)
+AssertEq("NormalizeOverviewLayout clamps ws high", normHigh["workspaceCardMinWidth"], 480)
+AssertEq("NormalizeOverviewLayout clamps app high", normHigh["appCardSize"], 160)
+AssertEq("NormalizeOverviewLayout clamps pos high", normHigh["verticalPosition"], 100)
+
+normRound := ConfigManager.NormalizeOverviewLayout(Map(
+    "containerWidthPercent", "64.6",
+    "workspaceCardMinWidth", 275.4,
+    "appCardSize", "bad",
+    "verticalPosition", ""
+))
+AssertEq("NormalizeOverviewLayout rounds string float", normRound["containerWidthPercent"], 65)
+AssertEq("NormalizeOverviewLayout rounds float", normRound["workspaceCardMinWidth"], 275)
+AssertEq("NormalizeOverviewLayout falls back on bad string", normRound["appCardSize"], 76)
+AssertEq("NormalizeOverviewLayout falls back on empty string", normRound["verticalPosition"], 50)
+
+normObj := ConfigManager.NormalizeOverviewLayout(Map("containerWidthPercent", [], "appCardSize", Map()))
+AssertEq("NormalizeOverviewLayout falls back on Array", normObj["containerWidthPercent"], 70)
+AssertEq("NormalizeOverviewLayout falls back on Map", normObj["appCardSize"], 76)
+
+for cssToken in ["--ov-width: 70vw;", "--ov-ws-min: 240px;", "--ov-app-size: 76px;", "--ov-app-scale: 1;",
+                 "--ov-pos-top: 50;", "--ov-pos-bottom: 50;", "#backdrop::before", "#backdrop::after",
+                 "min-width: 360px;", "max-height: calc(100vh - 24px);", "var(--ov-ws-min",
+                 "var(--ov-app-size", "var(--ov-app-scale", "data-layout-edit=", "#layout-editor-panel",
+                 'data-dock="top"'] {
+    AssertTrue("overview CSS contains " cssToken, InStr(overviewCssText, cssToken) > 0)
+}
+AssertTrue("overview CSS removed min-width 700px", !InStr(overviewCssText, "min-width: 700px"))
+AssertTrue("overview CSS removed dead .demo-host-card selector", !InStr(overviewCssText, "demo-host-card"))
+AssertTrue("overview CSS keeps .add-card-col visible in layout edit mode", !RegExMatch(overviewCssText, 's)html\[data-layout-edit="on"\][^\{]*\.add-card-col[^\{]*\{[^\}]*display\s*:\s*none'))
+AssertTrue("overview CSS hides .settings-btn in layout edit mode", RegExMatch(overviewCssText, 's)html\[data-layout-edit="on"\]\s+\.settings-btn\s*\{[^\}]*display\s*:\s*none\s*!important'))
+AssertTrue("overview CSS disables pointer-events and cursor on .add-card in layout edit mode", RegExMatch(overviewCssText, 's)html\[data-layout-edit="on"\]\s+\.workspace-card\.add-card\s*\{[^\}]*pointer-events\s*:\s*none[^\}]*cursor\s*:\s*default'))
+AssertTrue("overview CSS neutralizes .add-card:hover in layout edit mode", InStr(overviewCssText, 'html[data-layout-edit="on"] .workspace-card.add-card:hover') > 0
+    && InStr(overviewCssText, 'html[data-layout-edit="on"][data-design="glass"] .workspace-card.add-card:hover') > 0
+    && InStr(overviewCssText, 'html[data-layout-edit="on"][data-design="minimal"] .workspace-card.add-card:hover') > 0
+    && InStr(overviewCssText, 'html[data-layout-edit="on"][data-design="high_contrast"] .workspace-card.add-card:hover') > 0)
+AssertTrue("overview HTML guards addCard click in layoutEditMode", RegExMatch(overviewHtmlText, "s)addCard\.addEventListener\('click',.*?if \(layoutEditMode\) return;"))
+AssertTrue("overview HTML guards vertical drag freeSpace <= 0 without 120px clamp", !InStr(overviewHtmlText, "Math.max(120, window.innerHeight - (container ? container.offsetHeight : 0) - 24)") && InStr(overviewHtmlText, "if (freeSpace <= 0) return;") > 0)
+
+for htmlToken in ["applyLayoutVars", "layout-editor-panel", "layout-drag-handle", "SAVE_OVERVIEW_LAYOUT",
+                  "CANCEL_OVERVIEW_LAYOUT", "SET_OVERVIEW_WIDTH", "demo-app-item", "data-dock",
+                  "Browser", "Editor", "Terminal", "preserveDraft", "wasLayoutEditMode"] {
+    AssertTrue("overview HTML contains " htmlToken, InStr(overviewHtmlText, htmlToken) > 0)
+}
+
+ovCtrlLayoutText := FileRead(A_ScriptDir "\..\modules\Overview\OverviewController.ahk", "UTF-8")
+for ovToken in ["layoutEditMode", "layoutEditReturnToSettings", "layoutEditInitialPushPending",
+                "OpenLayoutEditor(", "CancelLayoutEditor(", "SAVE_OVERVIEW_LAYOUT",
+                "CANCEL_OVERVIEW_LAYOUT", "SET_OVERVIEW_WIDTH", "ConfigManager.NormalizeOverviewLayout("] {
+    AssertTrue("OverviewController contains " ovToken, InStr(ovCtrlLayoutText, ovToken) > 0)
+}
+AssertTrue("OverviewController suppresses background PushStateToWeb in layoutEditMode", InStr(ovCtrlLayoutText, "if (this.layoutEditMode && !force && !this.layoutEditInitialPushPending)") > 0)
+AssertTrue("HotkeyManager handles OPEN_OVERVIEW_LAYOUT_EDITOR via deferred helper", InStr(hkCode, '"OPEN_OVERVIEW_LAYOUT_EDITOR"') > 0 && InStr(hkCode, "OpenOverviewLayoutEditorForMonitor(") > 0 && InStr(hkCode, "SetTimer(() => OpenOverviewLayoutEditorForMonitor(mon, settingsGui), -10)") > 0 && InStr(hkCode, "GetWindowMonitor(settingsGui.Hwnd)") > 0)
+AssertTrue("HotkeyManager restores settingsGui when OpenLayoutEditor returns false", InStr(hkCode, "opened := OverviewController.OpenLayoutEditor(safeMon)") > 0 && InStr(hkCode, "if (!opened && settingsGui)") > 0 && InStr(hkCode, "settingsGui.Show()") > 0 && InStr(hkCode, 'WinActivate("ahk_id " settingsGui.Hwnd)') > 0)
+AssertTrue("HotkeyManager defers OpenSettingsWindow when WebViewManager is creating", InStr(hkCode, "if (WebViewManager.IsCreating())") > 0 && InStr(hkCode, "retryCount < 25") > 0)
+AssertTrue("OpenSettingsWindow detects hidden settingsGui via IsWindow and calls Show", InStr(hkCode, 'DllCall("user32\IsWindow", "ptr", settingsGui.Hwnd, "int")') > 0 && InStr(hkCode, "settingsGui.Show()") > 0)
+AssertTrue("OverviewController defers _WarmOtherMonitors and _GetOrCreateInstance while WebViewManager creating", InStr(ovCtrlLayoutText, "if (WebViewManager.IsCreating())") > 0 && InStr(ovCtrlLayoutText, "_ScheduleWarmOtherMonitors(200)") > 0 && InStr(ovCtrlLayoutText, "_QueuePendingShow(monIdx, -120)") > 0)
+
+; Runtime behavioral tests for fix (1) and fix (2)
+origWvSend := WebViewManager.GetOwnPropDesc("Send").Call
+wvSentPayloads := []
+FakeWvSend(self, web, payload) {
+    global wvSentPayloads
+    wvSentPayloads.Push(payload)
+    return true
+}
+WebViewManager.DefineProp("Send", { Call: FakeWvSend })
+origOvInstances := OverviewController.instances
+origOvCurMon := OverviewController.currentMon
+origOvWebInst := OverviewController.webInstance
+origOvDrag := OverviewController.dragSession
+origOvEdit := OverviewController.layoutEditMode
+origOvReturn := OverviewController.layoutEditReturnToSettings
+origOvInitPush := OverviewController.layoutEditInitialPushPending
+
+OverviewController.dragSession := { active: false, dragId: 0, sourceMon: 0, hoverMon: 0, hwnds: [], sourceZone: "", title: "", icon: "", count: 0, lastCx: -999999, lastCy: -999999, waitingDrop: false, dropTick: 0 }
+OverviewController.currentMon := 1
+OverviewController.instances := Map(1, { mon: 1, gui: 0, hwnd: 0, web: { dummy: 1 }, bounds: { x: 0, y: 0, w: 1920, h: 1080 }, visible: true, ready: true })
+OverviewController.webInstance := OverviewController.instances[1].web
+
+OverviewController.layoutEditMode := true
+OverviewController.layoutEditReturnToSettings := true
+OverviewController.layoutEditInitialPushPending := true
+OverviewController.layoutEditSessionId += 1
+firstEditSessionId := OverviewController.layoutEditSessionId
+wvSentPayloads := []
+OverviewController.PushStateToWeb(1)
+AssertEq("initial PushStateToWeb in layoutEditMode sends once", wvSentPayloads.Length, 1)
+AssertEq("initial PushStateToWeb includes layoutEditSessionId", wvSentPayloads[1]["layoutEditSessionId"], firstEditSessionId)
+AssertEq("initial PushStateToWeb clears layoutEditInitialPushPending when ready", OverviewController.layoutEditInitialPushPending ? 1 : 0, 0)
+OverviewController.PushStateToWeb(1)
+AssertEq("subsequent background PushStateToWeb in layoutEditMode is suppressed", wvSentPayloads.Length, 1)
+OverviewController.PushStateToWeb(1, true)
+AssertEq("forced PushStateToWeb in layoutEditMode still sends", wvSentPayloads.Length, 2)
+
+OverviewController.layoutEditInitialPushPending := true
+OverviewController.Close()
+AssertEq("Close resets layoutEditMode", OverviewController.layoutEditMode ? 1 : 0, 0)
+AssertEq("Close resets layoutEditReturnToSettings", OverviewController.layoutEditReturnToSettings ? 1 : 0, 0)
+AssertEq("Close resets layoutEditInitialPushPending", OverviewController.layoutEditInitialPushPending ? 1 : 0, 0)
+
+OverviewController.instances[1].ready := false
+OverviewController.layoutEditMode := true
+OverviewController.layoutEditInitialPushPending := true
+OverviewController.layoutEditSessionId += 1
+AssertTrue("new edit session increments layoutEditSessionId", OverviewController.layoutEditSessionId > firstEditSessionId)
+wvSentPayloads := []
+OverviewController.PushStateToWeb(1)
+AssertEq("PushStateToWeb keeps initial flag pending while WebView not ready", OverviewController.layoutEditInitialPushPending ? 1 : 0, 1)
+OverviewController.OnIPCMessage(Map("action", "DOM_READY"), 1)
+AssertEq("DOM_READY in layoutEditMode sends INIT_STATE and clears pending flag", wvSentPayloads.Length == 2 && !OverviewController.layoutEditInitialPushPending, 1)
+OverviewController.PushStateToWeb(1)
+AssertEq("background PushStateToWeb after DOM_READY in layoutEditMode is suppressed", wvSentPayloads.Length, 2)
+
+; Runtime test for OpenSettingsWindow reusing hidden settingsGui without second WebViewManager.Create
+origWvResize := WebViewManager.GetOwnPropDesc("Resize").Call
+origThemeAttach := Theme.GetOwnPropDesc("Attach").Call
+origThemeDetach := Theme.GetOwnPropDesc("Detach").Call
+origOpenSettingsCreate := WebViewManager.GetOwnPropDesc("Create").Call
+origOpenSettingsDestroy := WebViewManager.GetOwnPropDesc("Destroy").Call
+origOpenSettingsSend := WebViewManager.GetOwnPropDesc("Send").Call
+origHkStopRec := HotkeyManager.GetOwnPropDesc("StopRecording").Call
+origPbClearPreview := PinnedBorderManager.GetOwnPropDesc("ClearPreview").Call
+oswState := { creates: 0, sent: [] }
+FakeOswCreate(self, hwnd, htmlPath, cb, isSettings := false, silent := false) {
+    global oswState
+    oswState.creates += 1
+    return { wvc: 0, wv: 0, hwnd: hwnd }
+}
+FakeOswSend(self, web, payload) {
+    global oswState
+    oswState.sent.Push(payload)
+    return true
+}
+WebViewManager.DefineProp("Create", { Call: FakeOswCreate })
+WebViewManager.DefineProp("Destroy", { Call: (self, hwnd) => 0 })
+WebViewManager.DefineProp("Resize", { Call: (self, inst, w, h) => 0 })
+WebViewManager.DefineProp("Send", { Call: FakeOswSend })
+Theme.DefineProp("Attach", { Call: (self, cb) => 0 })
+Theme.DefineProp("Detach", { Call: (self) => 0 })
+HotkeyManager.DefineProp("StopRecording", { Call: (self) => 0 })
+PinnedBorderManager.DefineProp("ClearPreview", { Call: (self) => 0 })
+oswHwnd := 0
+try {
+    OpenSettingsWindow()
+    oswPrevDetect := DetectHiddenWindows(true)
+    oswHwnds1 := WinGetList("WindowAssist Settings ahk_pid " DllCall("GetCurrentProcessId", "uint"))
+    DetectHiddenWindows(oswPrevDetect)
+    AssertEq("OpenSettingsWindow creates WebView2 once on initial open", oswState.creates, 1)
+    AssertEq("OpenSettingsWindow creates one settings window", oswHwnds1.Length, 1)
+    oswHwnd := oswHwnds1.Length ? oswHwnds1[1] : 0
+    if (oswHwnd) {
+        WinHide("ahk_id " oswHwnd)
+        AssertEq("WinExist without DetectHiddenWindows returns 0 for hidden settingsGui", WinExist("ahk_id " oswHwnd), 0)
+        oswState.sent := []
+        OpenSettingsWindow()
+        oswPrevDetect := DetectHiddenWindows(true)
+        oswHwnds2 := WinGetList("WindowAssist Settings ahk_pid " DllCall("GetCurrentProcessId", "uint"))
+        DetectHiddenWindows(oswPrevDetect)
+        AssertEq("OpenSettingsWindow reuses hidden settingsGui without second Create", oswState.creates, 1)
+        AssertEq("OpenSettingsWindow keeps total settings windows at 1", oswHwnds2.Length, 1)
+        AssertTrue("OpenSettingsWindow restores hidden settingsGui visibility", DllCall("user32\IsWindowVisible", "ptr", oswHwnd, "int") != 0)
+        hasMonitorsMsg := false
+        for p in oswState.sent {
+            if (p is Map && p.Has("action") && p["action"] == "MONITORS_INFO")
+                hasMonitorsMsg := true
+        }
+        AssertTrue("OpenSettingsWindow sends MONITORS_INFO when reactivating hidden window", hasMonitorsMsg)
+        ; Close the synthetic settings window cleanly via WM_CLOSE -> Gui Close event resets statics
+        DllCall("user32\SendMessage", "ptr", oswHwnd, "uint", 0x0010, "ptr", 0, "ptr", 0)
+        Sleep(20)
+        if DllCall("user32\IsWindow", "ptr", oswHwnd, "int")
+            DllCall("user32\DestroyWindow", "ptr", oswHwnd)
+        oswHwnd := 0
+    }
+} finally {
+    if (oswHwnd && DllCall("user32\IsWindow", "ptr", oswHwnd, "int"))
+        DllCall("user32\DestroyWindow", "ptr", oswHwnd)
+    WebViewManager.DefineProp("Create", { Call: origOpenSettingsCreate })
+    WebViewManager.DefineProp("Destroy", { Call: origOpenSettingsDestroy })
+    WebViewManager.DefineProp("Resize", { Call: origWvResize })
+    WebViewManager.DefineProp("Send", { Call: origOpenSettingsSend })
+    Theme.DefineProp("Attach", { Call: origThemeAttach })
+    Theme.DefineProp("Detach", { Call: origThemeDetach })
+    HotkeyManager.DefineProp("StopRecording", { Call: origHkStopRec })
+    PinnedBorderManager.DefineProp("ClearPreview", { Call: origPbClearPreview })
+}
+
+; Runtime test for OpenOverviewLayoutEditorForMonitor and deferred OPEN_OVERVIEW_LAYOUT_EDITOR
+origOpenEditor := OverviewController.GetOwnPropDesc("OpenLayoutEditor").Call
+fakeSettingsEvents := []
+fakeSettingsGui := {
+    Hwnd: 0,
+    Hide: (self) => fakeSettingsEvents.Push("hide"),
+    Show: (self) => fakeSettingsEvents.Push("show")
+}
+fakeOpenEditorState := { mon: -1 }
+OverviewController.DefineProp("OpenLayoutEditor", { Call: (self, mon := 0, keepDrafts := false) => (fakeOpenEditorState.mon := mon, false) })
+OpenOverviewLayoutEditorForMonitor(0, fakeSettingsGui)
+AssertEq("OpenOverviewLayoutEditorForMonitor hides then restores settingsGui on false", JSON.Dump(fakeSettingsEvents), '["hide", "show"]')
+
+fakeSettingsEvents := []
+fakeOpenEditorState.mon := -1
+OverviewController.DefineProp("OpenLayoutEditor", { Call: (self, mon := 0, keepDrafts := false) => (fakeOpenEditorState.mon := mon, true) })
+OpenOverviewLayoutEditorForMonitor(1, fakeSettingsGui)
+AssertEq("OpenOverviewLayoutEditorForMonitor keeps settingsGui hidden on true", JSON.Dump(fakeSettingsEvents), '["hide"]')
+AssertEq("OpenOverviewLayoutEditorForMonitor passes explicit monitor", fakeOpenEditorState.mon, 1)
+
+fakeSettingsEvents := []
+fakeOpenEditorState.mon := -1
+SettingsIPCHandler(Map("action", "OPEN_OVERVIEW_LAYOUT_EDITOR", "monitor", 1), 0, fakeSettingsGui)
+AssertEq("SettingsIPCHandler defers OPEN_OVERVIEW_LAYOUT_EDITOR via timer", JSON.Dump(fakeSettingsEvents), "[]")
+AssertEq("SettingsIPCHandler does not call OpenLayoutEditor synchronously", fakeOpenEditorState.mon, -1)
+Sleep(50)
+AssertEq("deferred OPEN_OVERVIEW_LAYOUT_EDITOR runs helper on timer", JSON.Dump(fakeSettingsEvents), '["hide"]')
+AssertEq("deferred OPEN_OVERVIEW_LAYOUT_EDITOR passes requested monitor", fakeOpenEditorState.mon, 1)
+
+OverviewController.DefineProp("OpenLayoutEditor", { Call: origOpenEditor })
+WebViewManager.DefineProp("Send", { Call: origWvSend })
+OverviewController.instances := origOvInstances
+OverviewController.currentMon := origOvCurMon
+OverviewController.webInstance := origOvWebInst
+OverviewController.dragSession := origOvDrag
+OverviewController.layoutEditMode := origOvEdit
+OverviewController.layoutEditReturnToSettings := origOvReturn
+OverviewController.layoutEditInitialPushPending := origOvInitPush
+AssertTrue("settings HTML exposes layout editor button, monitor select and summary", InStr(settingsHtmlText, 'id="btn_open_overview_layout_editor"') > 0 && InStr(settingsHtmlText, 'id="overview_layout_monitor"') > 0 && InStr(settingsHtmlText, 'id="overview_layout_summary"') > 0)
+AssertTrue("settings JS exempts OPEN_OVERVIEW_LAYOUT_EDITOR from saving indicator", InStr(settingsJs, '"OPEN_OVERVIEW_LAYOUT_EDITOR"') > 0)
+AssertTrue("settings JS handles MONITORS_INFO and sends monitor on editor open", InStr(settingsJs, '"MONITORS_INFO"') > 0 && InStr(settingsJs, 'monitor: selectedOverviewMonitor') > 0 && InStr(settingsJs, "layoutByMonitor") > 0)
+for key in ["overviewLayoutSettingsTitle", "overviewLayoutOpenBtn", "overviewLayoutTitle",
+            "overviewLayoutWidth", "overviewLayoutWsSize", "overviewLayoutAppSize",
+            "overviewLayoutVertical", "overviewLayoutDragHandle", "overviewLayoutReset",
+            "overviewLayoutCancel", "overviewLayoutSave", "overviewLayoutMonitor"] {
+    AssertEq("i18n key " key " exists in ru and en", CountText(i18nText, "    " key ":"), 2)
+}
+
+; Per-monitor overview layout config, drafts, SWITCH_LAYOUT_MONITOR, portrait CSS and MONITORS_INFO
+AssertTrue("default overview config includes layoutByMonitor Map", defaults["appearance"]["overview"].Has("layoutByMonitor") && defaults["appearance"]["overview"]["layoutByMonitor"] is Map)
+AssertEq("ConfigManager schema version remains 5", ConfigManager.SchemaVersion, 5)
+pmFbBase := Map("containerWidthPercent", 66, "workspaceCardMinWidth", 260, "appCardSize", 84, "verticalPosition", 40)
+pmFbRes := ConfigManager.NormalizeOverviewLayout(Map("containerWidthPercent", 80), pmFbBase)
+AssertEq("NormalizeOverviewLayout uses fallback for missing fields", pmFbRes["workspaceCardMinWidth"], 260)
+AssertEq("NormalizeOverviewLayout overrides provided field over fallback", pmFbRes["containerWidthPercent"], 80)
+AssertEq("NormalizeOverviewLayout uses fallback appCardSize", pmFbRes["appCardSize"], 84)
+AssertEq("NormalizeOverviewLayout uses fallback verticalPosition", pmFbRes["verticalPosition"], 40)
+
+pmTestOv := Map(
+    "design", "glass",
+    "cornerRadius", 16,
+    "backgroundColor", "#112233",
+    "backgroundOpacity", 75,
+    "containerWidthPercent", 70,
+    "workspaceCardMinWidth", 240,
+    "appCardSize", 76,
+    "verticalPosition", 50,
+    "layoutByMonitor", Map(
+        "2", Map("containerWidthPercent", 92, "workspaceCardMinWidth", 180)
+    )
+)
+pmMon1 := ConfigManager.GetOverviewLayoutForMonitor(1, pmTestOv)
+pmMon2 := ConfigManager.GetOverviewLayoutForMonitor(2, pmTestOv)
+AssertEq("GetOverviewLayoutForMonitor falls back to base on mon 1", pmMon1["containerWidthPercent"], 70)
+AssertEq("GetOverviewLayoutForMonitor reads override on mon 2 width", pmMon2["containerWidthPercent"], 92)
+AssertEq("GetOverviewLayoutForMonitor reads override on mon 2 ws", pmMon2["workspaceCardMinWidth"], 180)
+AssertEq("GetOverviewLayoutForMonitor inherits base appCardSize on mon 2", pmMon2["appCardSize"], 76)
+AssertEq("GetOverviewLayoutForMonitor inherits base verticalPosition on mon 2", pmMon2["verticalPosition"], 50)
+
+pmOrigConfigPath := ConfigManager.configPath
+pmOrigConfigData := ConfigManager.configData
+pmTempConfigPath := A_Temp "\wa_pm_test_" A_TickCount ".json"
+try {
+    ConfigManager.configPath := pmTempConfigPath
+    ConfigManager.configData := Map("appearance", Map("overview", pmTestOv.Clone()))
+    pmTestOv["layoutByMonitor"] := Map("2", Map("containerWidthPercent", 92, "workspaceCardMinWidth", 180))
+    ConfigManager.configData["appearance"]["overview"]["layoutByMonitor"] := Map("2", Map("containerWidthPercent", 92, "workspaceCardMinWidth", 180))
+
+    ConfigManager.SetOverviewLayoutForMonitor(1, Map("containerWidthPercent", 62))
+    pmAfterSingle := ConfigManager.Get("appearance.overview", Map())
+    AssertEq("SetOverviewLayoutForMonitor preserves design", pmAfterSingle["design"], "glass")
+    AssertEq("SetOverviewLayoutForMonitor preserves cornerRadius", pmAfterSingle["cornerRadius"], 16)
+    AssertEq("SetOverviewLayoutForMonitor preserves backgroundColor", pmAfterSingle["backgroundColor"], "#112233")
+    AssertEq("SetOverviewLayoutForMonitor preserves backgroundOpacity", pmAfterSingle["backgroundOpacity"], 75)
+    AssertEq("SetOverviewLayoutForMonitor writes mon 1 width", pmAfterSingle["layoutByMonitor"]["1"]["containerWidthPercent"], 62)
+    AssertEq("SetOverviewLayoutForMonitor preserves mon 1 base ws", pmAfterSingle["layoutByMonitor"]["1"]["workspaceCardMinWidth"], 240)
+    AssertEq("SetOverviewLayoutForMonitor preserves mon 2 override", pmAfterSingle["layoutByMonitor"]["2"]["containerWidthPercent"], 92)
+
+    ConfigManager.SetOverviewLayoutsByMonitor(Map(
+        1, Map("containerWidthPercent", 64, "workspaceCardMinWidth", 250, "appCardSize", 72, "verticalPosition", 45),
+        2, Map("containerWidthPercent", 95, "workspaceCardMinWidth", 170, "appCardSize", 64, "verticalPosition", 20)
+    ))
+    pmAfterBatch := ConfigManager.Get("appearance.overview", Map())
+    AssertEq("SetOverviewLayoutsByMonitor saves mon 1", pmAfterBatch["layoutByMonitor"]["1"]["containerWidthPercent"], 64)
+    AssertEq("SetOverviewLayoutsByMonitor saves mon 2", pmAfterBatch["layoutByMonitor"]["2"]["containerWidthPercent"], 95)
+    AssertEq("SetOverviewLayoutsByMonitor preserves base containerWidthPercent", pmAfterBatch["containerWidthPercent"], 70)
+    AssertEq("SetOverviewLayoutsByMonitor preserves design", pmAfterBatch["design"], "glass")
+
+    ; Verify PushStateToWeb sends per-monitor layout, draft override, and monitors array
+    pmSent := []
+    FakePmSend(self, web, payload) {
+        pmSent.Push(payload)
+        return true
+    }
+    WebViewManager.DefineProp("Send", { Call: FakePmSend })
+    OverviewController.instances := Map(1, { mon: 1, gui: 0, hwnd: 0, web: { dummy: 1 }, bounds: { x: 0, y: 0, w: 1920, h: 1080 }, visible: true, ready: true })
+    OverviewController.currentMon := 1
+    OverviewController.webInstance := OverviewController.instances[1].web
+    OverviewController.layoutEditMode := true
+    OverviewController.layoutEditInitialPushPending := true
+    OverviewController.layoutEditDrafts := Map(1, Map("containerWidthPercent", 55, "workspaceCardMinWidth", 200, "appCardSize", 60, "verticalPosition", 30))
+    OverviewController.PushStateToWeb(1, true)
+    AssertEq("PushStateToWeb in editMode prefers draft width", pmSent[1]["overview"]["containerWidthPercent"], 55)
+    AssertTrue("PushStateToWeb includes monitors array", pmSent[1].Has("monitors") && pmSent[1]["monitors"] is Array && pmSent[1]["monitors"].Length == MonitorGetCount())
+    AssertTrue("PushStateToWeb omits layoutByMonitor from overview payload", !pmSent[1]["overview"].Has("layoutByMonitor"))
+
+    ; SWITCH_LAYOUT_MONITOR stores draft and defers OpenLayoutEditor(target, true)
+    pmSwitchCalls := []
+    OverviewController.DefineProp("OpenLayoutEditor", { Call: (self, mon := 0, keepDrafts := false) => (pmSwitchCalls.Push(Map("mon", mon, "keep", keepDrafts ? 1 : 0)), true) })
+    OverviewController.OnIPCMessage(Map("action", "SWITCH_LAYOUT_MONITOR", "monitor", 2, "draft", Map("containerWidthPercent", 81, "workspaceCardMinWidth", 220, "appCardSize", 68, "verticalPosition", 35)), 1)
+    AssertEq("SWITCH_LAYOUT_MONITOR saves source monitor draft immediately", OverviewController.layoutEditDrafts[1]["containerWidthPercent"], 81)
+    AssertEq("SWITCH_LAYOUT_MONITOR defers OpenLayoutEditor", pmSwitchCalls.Length, 0)
+    if (MonitorGetCount() >= 2) {
+        Sleep(50)
+        AssertEq("SWITCH_LAYOUT_MONITOR invokes OpenLayoutEditor after timer", pmSwitchCalls.Length, 1)
+        AssertEq("SWITCH_LAYOUT_MONITOR passes keepDrafts=true", pmSwitchCalls[1]["keep"], 1)
+        AssertEq("SWITCH_LAYOUT_MONITOR targets requested monitor", pmSwitchCalls[1]["mon"], 2)
+    }
+
+    ; SAVE_OVERVIEW_LAYOUT persists drafts and clears edit state
+    OverviewController.layoutEditDrafts := Map(2, Map("containerWidthPercent", 88, "workspaceCardMinWidth", 190, "appCardSize", 62, "verticalPosition", 25))
+    OverviewController.layoutEditReturnToSettings := false
+    OverviewController.OnIPCMessage(Map("action", "SAVE_OVERVIEW_LAYOUT", "containerWidthPercent", 73, "workspaceCardMinWidth", 230, "appCardSize", 74, "verticalPosition", 42), 1)
+    pmAfterSave := ConfigManager.Get("appearance.overview", Map())
+    AssertEq("SAVE_OVERVIEW_LAYOUT saves mon 1 draft", pmAfterSave["layoutByMonitor"]["1"]["containerWidthPercent"], 73)
+    AssertEq("SAVE_OVERVIEW_LAYOUT saves mon 2 draft", pmAfterSave["layoutByMonitor"]["2"]["containerWidthPercent"], 88)
+    AssertEq("SAVE_OVERVIEW_LAYOUT clears layoutEditDrafts", OverviewController.layoutEditDrafts.Count, 0)
+    AssertEq("SAVE_OVERVIEW_LAYOUT exits layoutEditMode", OverviewController.layoutEditMode ? 1 : 0, 0)
+
+    ; SET_OVERVIEW_WIDTH outside editMode updates only source monitor
+    OverviewController.OnIPCMessage(Map("action", "SET_OVERVIEW_WIDTH", "containerWidthPercent", 58), 1)
+    pmAfterWidth := ConfigManager.Get("appearance.overview", Map())
+    AssertEq("SET_OVERVIEW_WIDTH updates mon 1 width", pmAfterWidth["layoutByMonitor"]["1"]["containerWidthPercent"], 58)
+    AssertEq("SET_OVERVIEW_WIDTH leaves mon 2 width untouched", pmAfterWidth["layoutByMonitor"]["2"]["containerWidthPercent"], 88)
+    AssertEq("SET_OVERVIEW_WIDTH preserves mon 1 ws size", pmAfterWidth["layoutByMonitor"]["1"]["workspaceCardMinWidth"], 230)
+} finally {
+    OverviewController.DefineProp("OpenLayoutEditor", { Call: origOpenEditor })
+    WebViewManager.DefineProp("Send", { Call: origWvSend })
+    OverviewController.instances := origOvInstances
+    OverviewController.currentMon := origOvCurMon
+    OverviewController.webInstance := origOvWebInst
+    OverviewController.layoutEditMode := origOvEdit
+    OverviewController.layoutEditReturnToSettings := origOvReturn
+    OverviewController.layoutEditInitialPushPending := origOvInitPush
+    OverviewController.layoutEditDrafts := Map()
+    ConfigManager.configPath := pmOrigConfigPath
+    ConfigManager.configData := pmOrigConfigData
+    try FileDelete(pmTempConfigPath)
+}
+
+monInfoList := OverviewController.GetMonitorsInfo()
+AssertEq("GetMonitorsInfo returns entry for every monitor", monInfoList.Length, MonitorGetCount())
+AssertTrue("GetMonitorsInfo entry has required fields", monInfoList[1].Has("index") && monInfoList[1].Has("width") && monInfoList[1].Has("height") && monInfoList[1].Has("isPrimary") && monInfoList[1].Has("isPortrait"))
+AssertTrue("overview HTML contains monitor switcher UI and SWITCH_LAYOUT_MONITOR", InStr(overviewHtmlText, 'id="layout-monitor-switcher"') > 0 && InStr(overviewHtmlText, 'id="layout-monitor-info"') > 0 && InStr(overviewHtmlText, "SWITCH_LAYOUT_MONITOR") > 0)
+AssertTrue("overview CSS contains monitor switcher styles and portrait breakpoint", InStr(overviewCssText, ".layout-monitor-switcher") > 0 && InStr(overviewCssText, ".layout-monitor-btn") > 0 && InStr(overviewCssText, "@media (orientation: portrait), (max-width: 1100px)") > 0 && InStr(overviewCssText, "flex-direction: column;") > 0)
+AssertTrue("overview CSS hides .overview-balancer in portrait/narrow mode", RegExMatch(overviewCssText, 's)@media \(orientation: portrait\), \(max-width: 1100px\)\s*\{.*?\.overview-balancer\s*\{\s*display:\s*none;'))
+
 ; --------------------------------------------- WebView2 timeouts & re-entrancy
 
-AssertTrue("WebViewManager envTimeoutMs is positive", WebViewManager.envTimeoutMs > 0)
-AssertTrue("WebViewManager controllerTimeoutMs is positive", WebViewManager.controllerTimeoutMs > 0)
+AssertEq("WebViewManager envTimeoutMs is 15000", WebViewManager.envTimeoutMs, 15000)
+AssertEq("WebViewManager controllerTimeoutMs is 12000", WebViewManager.controllerTimeoutMs, 12000)
+AssertTrue("WebViewManager IsCreating reflects _creatingCount", !WebViewManager.IsCreating())
+WebViewManager._creatingCount := 1
+AssertTrue("WebViewManager IsCreating true when _creatingCount > 0", WebViewManager.IsCreating())
+WebViewManager._creatingCount := 0
+
+; Verify FIFO queuing & non-synchronous execution in _HandleWebMessage
+fifoLog := []
+fifoCb1(d) {
+    fifoLog.Push("1:" d["id"])
+    throw Error("simulated callback error")
+}
+fifoCb2(d) {
+    fifoLog.Push("2:" d["id"])
+}
+origJsonLoad := JSON.GetOwnPropDesc("Load").Call
+JSON.DefineProp("Load", { Call: (self, s) => InStr(s, '"a"') ? Map("id", "a") : Map("id", "b") })
+WebViewManager._msgQueue := []
+WebViewManager._HandleWebMessage({ WebMessageAsJson: '{"id":"a"}' }, fifoCb1)
+WebViewManager._HandleWebMessage({ WebMessageAsJson: '{"id":"b"}' }, fifoCb2)
+JSON.DefineProp("Load", { Call: origJsonLoad })
+AssertEq("_HandleWebMessage does not invoke callbacks synchronously", fifoLog.Length, 0)
+AssertEq("_HandleWebMessage queues both messages in FIFO order", WebViewManager._msgQueue.Length, 2)
+Sleep(30)
+AssertEq("_DrainMsgQueue dispatches in FIFO order and survives callback error", JSON.Dump(fifoLog), '["1:a", "2:b"]')
+AssertEq("_DrainMsgQueue empties queue", WebViewManager._msgQueue.Length, 0)
+
+; Verify sharedEnv is kept when TimeoutError happens with live instances, and reset when instances.Count == 0
+origSharedEnv := WebViewManager.sharedEnv
+origWvInstances := WebViewManager.instances
+origGetSharedEnv := WebViewManager.GetOwnPropDesc("GetSharedEnv").Call
+fakeHtmlPath := A_Temp "\wa_wv_timeout_test.html"
+FileAppend("<html></html>", fakeHtmlPath, "UTF-8-RAW")
+try {
+    fakeTimeoutEnv := {
+        CreateCoreWebView2ControllerAsync: (self, hwnd) => Promise((resolve, reject) => 0)
+    }
+    WebViewManager.sharedEnv := fakeTimeoutEnv
+    WebViewManager.controllerTimeoutMs := 30
+    WebViewManager.DefineProp("GetSharedEnv", { Call: (self) => self.sharedEnv })
+
+    WebViewManager.instances := Map(999999, { dummy: 1 })
+    resKeep := WebViewManager.Create(111111, fakeHtmlPath, (*) => 0, false, true)
+    AssertEq("Create returns 0 on controller timeout with live instance", resKeep, 0)
+    AssertTrue("sharedEnv preserved on timeout when instances.Count > 0", IsObject(WebViewManager.sharedEnv))
+    AssertTrue("_creatingCount returns to 0 after timeout", !WebViewManager.IsCreating())
+
+    WebViewManager.instances := Map()
+    resReset := WebViewManager.Create(111111, fakeHtmlPath, (*) => 0, false, true)
+    AssertEq("Create returns 0 on controller timeout with zero instances", resReset, 0)
+    AssertEq("sharedEnv reset to 0 on timeout when instances.Count == 0", WebViewManager.sharedEnv, 0)
+    AssertTrue("_creatingCount returns to 0 after second timeout", !WebViewManager.IsCreating())
+} finally {
+    WebViewManager.DefineProp("GetSharedEnv", { Call: origGetSharedEnv })
+    WebViewManager.sharedEnv := origSharedEnv
+    WebViewManager.instances := origWvInstances
+    WebViewManager.controllerTimeoutMs := 12000
+    WebViewManager._creatingCount := 0
+    try FileDelete(fakeHtmlPath)
+}
 
 wvMgrText := FileRead(A_ScriptDir "\..\core\WebViewManager.ahk", "UTF-8")
 AssertTrue("WebViewManager GetSharedEnv passes timeout to await", InStr(wvMgrText, "envPromise.await(this.envTimeoutMs)") > 0)
@@ -1574,8 +2171,10 @@ AssertTrue("WebViewManager Create does not double-wait via WebView2.CreateContro
 AssertTrue("WebViewManager Create has no unbounded .await()", !InStr(wvMgrText, ".await()"))
 AssertTrue("WebViewManager Create has no unbounded WebView2.create(", !InStr(wvMgrText, "WebView2.create("))
 AssertTrue("WebViewManager Create closes late controller after timeout", InStr(wvMgrText, "OnLateController") > 0 && InStr(wvMgrText, "lateWvc.Close()") > 0)
-AssertTrue("WebViewManager Create resets sharedEnv on timeout", InStr(wvMgrText, "this.sharedEnv := 0") > 0)
+AssertTrue("WebViewManager Create resets sharedEnv on timeout only when no instances alive", InStr(wvMgrText, "awaitErr is TimeoutError && this.instances.Count == 0") > 0 && InStr(wvMgrText, "this.sharedEnv := 0") > 0)
 AssertTrue("WebViewManager Create logs failure via ErrorLogger", InStr(wvMgrText, 'ErrorLogger.Record("WebViewManager.Create failed') > 0 && InStr(wvMgrText, "ErrorLogger.Write(") > 0)
+AssertTrue("WebViewManager Create decrements _creatingCount in finally", InStr(wvMgrText, "finally") > 0 && InStr(wvMgrText, "this._creatingCount := Max(0, this._creatingCount - 1)") > 0)
+AssertTrue("WebViewManager _HandleWebMessage queues FIFO via SetTimer", InStr(wvMgrText, "_msgQueue.Push(") > 0 && InStr(wvMgrText, "_DrainMsgQueue") > 0 && InStr(wvMgrText, "RemoveAt(1)") > 0)
 
 ovCtrlText := FileRead(A_ScriptDir "\..\modules\Overview\OverviewController.ahk", "UTF-8")
 AssertTrue("OverviewController passes silent=true to WebViewManager.Create", InStr(ovCtrlText, "false,`r`n                true") > 0 || InStr(ovCtrlText, "false,`n                true") > 0)

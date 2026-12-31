@@ -286,6 +286,27 @@ Object.assign(window.I18N, {
     "radialBorderColor": "Colore del bordo",
     "radialBorderColor_desc": "Colore delle linee di bordo di settori e centro",
     "radialAccentColor": "Colore accento",
-    "radialAccentColor_desc": "Colore di evidenziazione per il desktop sotto il cursore e quello attuale"
+    "radialAccentColor_desc": "Colore di evidenziazione per il desktop sotto il cursore e quello attuale",
+    "act_fullscreen_next": "Finestra a schermo intero successiva",
+    "act_fullscreen_next_desc": "Passa alla finestra a schermo intero successiva nell'area di lavoro attuale",
+    "act_fullscreen_prev": "Finestra a schermo intero precedente",
+    "act_fullscreen_prev_desc": "Passa alla finestra a schermo intero precedente nell'area di lavoro attuale",
+    "groupFullscreenSwitch": "Cambio finestre a schermo intero",
+    "fullscreenEnabled": "Abilita cambio finestre a schermo intero",
+    "fullscreenEnabled_desc": "Le scorciatoie fullscreen_next/fullscreen_prev scorrono le finestre a schermo intero nell'area di lavoro attuale. Se disabilitato, i tasti vengono liberati.",
+    "fullscreenIncludeMaximized": "Includi finestre ingrandite",
+    "fullscreenIncludeMaximized_desc": "Considera anche le finestre ingrandite come candidate, non solo quelle a schermo intero senza bordi.",
+    "overviewLayoutSettingsTitle": "Dimensioni e posizione di Overview",
+    "overviewLayoutOpenBtn": "Regola dimensioni e posizione",
+    "overviewLayoutTitle": "Dimensioni e posizione di Overview",
+    "overviewLayoutWidth": "Larghezza contenitore",
+    "overviewLayoutWsSize": "Dimensione schede desktop",
+    "overviewLayoutAppSize": "Dimensione schede app",
+    "overviewLayoutVertical": "Posizione verticale",
+    "overviewLayoutDragHandle": "Trascina verticalmente",
+    "overviewLayoutReset": "Ripristina",
+    "overviewLayoutCancel": "Annulla",
+    "overviewLayoutSave": "Salva",
+    "overviewLayoutMonitor": "Monitor"
   }
 });
